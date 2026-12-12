@@ -26,7 +26,7 @@ jobs:
       - uses: bencherdev/bencher@746882fea51c61324bde56756032c948a5ebe2a1 # main
 
       - name: Install hyperfine
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           tool: hyperfine
 
@@ -70,7 +70,7 @@ jobs:
       - uses: bencherdev/bencher@746882fea51c61324bde56756032c948a5ebe2a1 # main
 
       - name: Install hyperfine
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
         with:
           tool: hyperfine
 
