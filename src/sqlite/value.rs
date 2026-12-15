@@ -13,7 +13,7 @@ use std::ops::Range;
 use packet_dissector_core::field::{Field, FieldValue};
 use packet_dissector_core::packet::DissectBuffer;
 use rusqlite::ToSql;
-use rusqlite::types::{ToSqlOutput, Value, ValueRef};
+use rusqlite::types::Assign;
 
 use crate::error::Result;
 use crate::serialize::{write_field_json, write_field_value_json};
@@ -34,14 +34,14 @@ pub enum SqlValue {
 }
 
 impl ToSql for SqlValue {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(match self {
-            SqlValue::Null => ToSqlOutput::Owned(Value::Null),
-            SqlValue::Integer(v) => ToSqlOutput::Owned(Value::Integer(*v)),
-            SqlValue::Real(v) => ToSqlOutput::Owned(Value::Real(*v)),
-            SqlValue::Text(s) => ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes())),
-            SqlValue::Blob(b) => ToSqlOutput::Borrowed(ValueRef::Blob(b)),
-        })
+    fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
+        match self {
+            SqlValue::Null => a.assign_null(),
+            SqlValue::Integer(v) => a.assign_int(*v),
+            SqlValue::Real(v) => a.assign_real(*v),
+            SqlValue::Text(s) => a.assign_transient_text(s),
+            SqlValue::Blob(b) => a.assign_transient_blob(b),
+        }
     }
 }
 
