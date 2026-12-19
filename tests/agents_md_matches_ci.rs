@@ -31,13 +31,65 @@ fn justfile_lists_ci_check_commands() {
     );
 }
 
+#[test]
+fn parser_reads_cargo_commands_inside_multiline_run_blocks() {
+    let ci = r#"
+      - run: |
+          feats=default
+          cargo clippy --all-targets --no-default-features --features "$feats" -- -D warnings
+      - run: cargo fmt -- --check
+"#;
+    assert_eq!(
+        ci_check_commands(ci),
+        vec![
+            "cargo clippy --all-targets --no-default-features --features \"$feats\" -- -D warnings"
+                .to_string(),
+            "cargo fmt -- --check".to_string(),
+        ]
+    );
+}
+
 fn ci_check_commands(ci: &str) -> Vec<String> {
-    ci.lines()
-        .filter_map(|line| line.trim().strip_prefix("- run: "))
-        .filter(|command| {
-            (command.starts_with("cargo ") || command.starts_with("taplo "))
-                && !command.starts_with("cargo llvm-cov")
-        })
-        .map(str::to_string)
-        .collect()
+    let mut commands = Vec::new();
+    let mut lines = ci.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.trim().strip_prefix("- run: ") else {
+            continue;
+        };
+        if is_block_scalar(rest) {
+            let run_indent = indent_of(line);
+            while let Some(next) = lines.peek() {
+                if next.trim().is_empty() {
+                    lines.next();
+                    continue;
+                }
+                if indent_of(next) <= run_indent {
+                    break;
+                }
+                let command = next.trim();
+                if is_check_command(command) {
+                    commands.push(command.to_string());
+                }
+                lines.next();
+            }
+            continue;
+        }
+        if is_check_command(rest) {
+            commands.push(rest.to_string());
+        }
+    }
+    commands
+}
+
+fn is_check_command(command: &str) -> bool {
+    (command.starts_with("cargo ") || command.starts_with("taplo "))
+        && !command.starts_with("cargo llvm-cov")
+}
+
+fn is_block_scalar(rest: &str) -> bool {
+    matches!(rest, "|" | "|-" | "|+" | ">" | ">-" | ">+")
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
 }
