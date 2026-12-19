@@ -960,17 +960,21 @@ mod tests {
         assert!(paths.is_empty());
     }
 
-    #[test]
-    fn discover_field_paths_from_udp_packets() {
+    fn capture_from_test_pcap(n: usize) -> (tempfile::NamedTempFile, CaptureMap, Vec<PacketIndex>) {
         use crate::session::loader;
         use crate::session::loader::tests::build_pcap_for_test;
-        let pcap = build_pcap_for_test(3);
-        let tmp_path = format!("/tmp/dsct_test_paths_{}.pcap", std::process::id());
-        let mut f = std::fs::File::create(&tmp_path).unwrap();
-        std::io::Write::write_all(&mut f, &pcap).unwrap();
-        let f = std::fs::File::open(&tmp_path).unwrap();
+        let pcap = build_pcap_for_test(n);
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        std::io::Write::write_all(&mut tmp, &pcap).unwrap();
+        let f = std::fs::File::open(tmp.path()).unwrap();
         let capture = CaptureMap::new(&f).unwrap();
         let indices = loader::build_index(capture.as_bytes()).unwrap();
+        (tmp, capture, indices)
+    }
+
+    #[test]
+    fn discover_field_paths_from_udp_packets() {
+        let (_tmp, capture, indices) = capture_from_test_pcap(3);
         let registry = DissectorRegistry::default();
         assert_eq!(indices.len(), 3);
         let data = capture.packet_data(&indices[0]).unwrap();
@@ -984,31 +988,22 @@ mod tests {
             paths.is_empty(),
             "UDP fixtures have only leaf fields, so nested paths stay empty: {paths:?}"
         );
-        let _ = std::fs::remove_file(&tmp_path);
     }
 
     #[test]
-    fn complete_value_resolves_udp_name_fields() {
-        use crate::session::loader;
-        use crate::session::loader::tests::build_pcap_for_test;
-        let pcap = build_pcap_for_test(3);
-        let tmp_path = format!("/tmp/dsct_test_cv_name_{}.pcap", std::process::id());
-        let mut f = std::fs::File::create(&tmp_path).unwrap();
-        std::io::Write::write_all(&mut f, &pcap).unwrap();
-        let f = std::fs::File::open(&tmp_path).unwrap();
-        let capture = CaptureMap::new(&f).unwrap();
-        let indices = loader::build_index(capture.as_bytes()).unwrap();
+    fn complete_value_resolves_ipv4_protocol_name() {
+        let (_tmp, capture, indices) = capture_from_test_pcap(3);
         let registry = DissectorRegistry::default();
         let items = CompletionEngine::complete_value(
-            "UDP",
-            "src_port_name",
+            "IPv4",
+            "protocol_name",
             "",
             &capture,
             &indices,
             &registry,
         );
         let nested = CompletionEngine::complete_value(
-            "UDP",
+            "IPv4",
             "missing_name",
             "",
             &capture,
@@ -1018,10 +1013,9 @@ mod tests {
         assert!(nested.is_empty());
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         assert!(
-            labels.iter().all(|label| !label.is_empty()),
-            "src_port_name completions must be non-empty labels: {labels:?}"
+            labels.contains(&"UDP"),
+            "protocol_name completions must include the display name: {labels:?}"
         );
-        let _ = std::fs::remove_file(&tmp_path);
     }
 
     // -- current_token with "or" keyword --
