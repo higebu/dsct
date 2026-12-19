@@ -14,6 +14,7 @@ ci:
     taplo fmt --check
     cargo clippy --all-targets --all-features -- -D warnings
     cargo clippy --all-targets --features session -- -D warnings
+    just clippy-no-sqlite
     cargo test --all-targets --all-features
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
@@ -28,6 +29,13 @@ test *ARGS:
 # Run clippy
 clippy:
     cargo clippy --all-targets --all-features -- -D warnings
+
+# Clippy without the default sqlite feature so cfg-only mut cannot hide
+clippy-no-sqlite:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    feats=$(python3 -c "import pathlib,tomllib; data=tomllib.loads(pathlib.Path('Cargo.toml').read_text()); print(','.join(f for f in data['features']['default'] if f != 'sqlite'))")
+    cargo clippy --all-targets --no-default-features --features "$feats" -- -D warnings
 
 # Format code
 fmt:
