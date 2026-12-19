@@ -69,37 +69,44 @@ impl MdnsStatsCollector {
         let Some(mdns) = packet.layer_by_name("mDNS") else {
             return;
         };
-        let fields = packet.layer_fields(mdns);
         self.total_packets += 1;
 
-        let qr = field_u8(fields, "qr").unwrap_or(0);
+        let qr = field_u8(packet, mdns, "qr").unwrap_or(0);
         if qr == 0 {
             self.total_queries += 1;
         } else {
             self.total_responses += 1;
         }
 
-        if let Some(questions_field) = find_field(fields, "questions")
+        if let Some(questions_field) = find_field(packet, mdns, "questions")
             && let FieldValue::Array(ref arr_range) = questions_field.value
         {
-            for elem in packet.nested_fields(arr_range) {
+            for elem in crate::field_iter::top_level_fields(
+                packet.nested_fields(arr_range),
+                arr_range.start,
+            ) {
                 if let FieldValue::Object(ref obj_range) = elem.value {
                     let q_fields = packet.nested_fields(obj_range);
-                    for f in q_fields {
-                        if f.name() == "name" {
-                            if let FieldValue::Str(s) = &f.value {
-                                let name = (*s).to_string();
-                                *self.query_names.entry(name.clone()).or_insert(0) += 1;
-                                if s.starts_with('_') {
-                                    *self.services.entry(name).or_insert(0) += 1;
-                                }
-                            }
-                        } else if f.name() == "type"
-                            && let FieldValue::U16(t) = f.value
-                        {
-                            let type_name = mdns_type_display(t);
-                            *self.query_types.entry(type_name).or_insert(0) += 1;
+                    if let Some(f) = crate::field_iter::top_level_field_by_name(
+                        q_fields,
+                        obj_range.start,
+                        "name",
+                    ) && let FieldValue::Str(s) = &f.value
+                    {
+                        let name = (*s).to_string();
+                        *self.query_names.entry(name.clone()).or_insert(0) += 1;
+                        if s.starts_with('_') {
+                            *self.services.entry(name).or_insert(0) += 1;
                         }
+                    }
+                    if let Some(f) = crate::field_iter::top_level_field_by_name(
+                        q_fields,
+                        obj_range.start,
+                        "type",
+                    ) && let FieldValue::U16(t) = f.value
+                    {
+                        let type_name = mdns_type_display(t);
+                        *self.query_types.entry(type_name).or_insert(0) += 1;
                     }
                 }
             }

@@ -41,13 +41,12 @@ impl Gtpv1uStatsCollector {
         let Some(gtp) = packet.layer_by_name("GTPv1-U") else {
             return;
         };
-        let fields = packet.layer_fields(gtp);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, gtp, fields, "message_type_name", "message_type") {
+        if let Some(name) = display_name(packet, gtp, "message_type_name", "message_type") {
             *self.message_types.entry(name).or_insert(0) += 1;
         }
-        if let Some(teid) = find_field(fields, "teid") {
+        if let Some(teid) = find_field(packet, gtp, "teid") {
             let key = field_value_to_string(&teid.value);
             *self.teids.entry(key).or_insert(0) += 1;
         }

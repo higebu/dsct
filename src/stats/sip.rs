@@ -44,17 +44,16 @@ impl SipStatsCollector {
         let Some(sip) = packet.layer_by_name("SIP") else {
             return;
         };
-        let fields = packet.layer_fields(sip);
 
-        let is_response = field_u8(fields, "is_response").unwrap_or(0);
+        let is_response = field_u8(packet, sip, "is_response").unwrap_or(0);
         if is_response == 1 {
             self.total_responses += 1;
-            if let Some(code) = field_u16(fields, "status_code") {
+            if let Some(code) = field_u16(packet, sip, "status_code") {
                 *self.status_codes.entry(code).or_insert(0) += 1;
             }
         } else {
             self.total_requests += 1;
-            if let Some(method) = field_str(fields, "method") {
+            if let Some(method) = field_str(packet, sip, "method") {
                 if let Some(count) = self.methods.get_mut(method) {
                     *count += 1;
                 } else {

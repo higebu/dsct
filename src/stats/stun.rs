@@ -47,15 +47,14 @@ impl StunStatsCollector {
         let Some(stun) = packet.layer_by_name("STUN") else {
             return;
         };
-        let fields = packet.layer_fields(stun);
         self.total_messages += 1;
 
-        if let Some(class_val) = field_u8(fields, "message_class") {
+        if let Some(class_val) = field_u8(packet, stun, "message_class") {
             let name = class_name(class_val).to_string();
             *self.classes.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(method_val) = field_u16(fields, "message_method") {
+        if let Some(method_val) = field_u16(packet, stun, "message_method") {
             let name = method_name(method_val).to_string();
             *self.methods.entry(name).or_insert(0) += 1;
         }

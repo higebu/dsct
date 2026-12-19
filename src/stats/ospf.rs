@@ -46,11 +46,10 @@ impl OspfStatsCollector {
         } else {
             return;
         };
-        let fields = packet.layer_fields(layer);
         self.total_packets += 1;
         *self.versions.entry(ver).or_insert(0) += 1;
 
-        if let Some(name) = display_name(packet, layer, fields, "msg_type_name", "msg_type") {
+        if let Some(name) = display_name(packet, layer, "msg_type_name", "msg_type") {
             *self.packet_types.entry(name).or_insert(0) += 1;
         }
     }

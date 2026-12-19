@@ -75,11 +75,10 @@ impl IgmpStatsCollector {
         let Some(igmp) = packet.layer_by_name("IGMP") else {
             return;
         };
-        let fields = packet.layer_fields(igmp);
         self.total_packets += 1;
 
         // Message type
-        if let Some(f) = find_field(fields, "type")
+        if let Some(f) = find_field(packet, igmp, "type")
             && let FieldValue::U8(t) = f.value
         {
             let type_name = igmp_type_name(t).to_string();
@@ -89,7 +88,7 @@ impl IgmpStatsCollector {
         }
 
         // Group address (top-level, present in v1/v2)
-        if let Some(f) = find_field(fields, "group_address")
+        if let Some(f) = find_field(packet, igmp, "group_address")
             && let FieldValue::Ipv4Addr(b) = f.value
         {
             let addr = Ipv4Addr::from(b).to_string();
@@ -97,20 +96,23 @@ impl IgmpStatsCollector {
         }
 
         // IGMPv3 group records
-        if let Some(records_field) = find_field(fields, "group_records")
+        if let Some(records_field) = find_field(packet, igmp, "group_records")
             && let FieldValue::Array(ref arr_range) = records_field.value
         {
-            for elem in packet.nested_fields(arr_range) {
-                if let FieldValue::Object(ref obj_range) = elem.value {
-                    let rec_fields = packet.nested_fields(obj_range);
-                    for f in rec_fields {
-                        if f.name() == "multicast_address"
-                            && let FieldValue::Ipv4Addr(b) = &f.value
-                        {
-                            let addr = Ipv4Addr::from(*b).to_string();
-                            *self.group_addrs.entry(addr).or_insert(0) += 1;
-                        }
-                    }
+            for elem in crate::field_iter::top_level_fields(
+                packet.nested_fields(arr_range),
+                arr_range.start,
+            ) {
+                if let FieldValue::Object(ref obj_range) = elem.value
+                    && let Some(f) = crate::field_iter::top_level_field_by_name(
+                        packet.nested_fields(obj_range),
+                        obj_range.start,
+                        "multicast_address",
+                    )
+                    && let FieldValue::Ipv4Addr(b) = &f.value
+                {
+                    let addr = Ipv4Addr::from(*b).to_string();
+                    *self.group_addrs.entry(addr).or_insert(0) += 1;
                 }
             }
         }

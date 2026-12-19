@@ -41,13 +41,12 @@ impl RtpStatsCollector {
         let Some(rtp) = packet.layer_by_name("RTP") else {
             return;
         };
-        let fields = packet.layer_fields(rtp);
         self.total_packets += 1;
 
-        if let Some(pt) = field_u8(fields, "payload_type") {
+        if let Some(pt) = field_u8(packet, rtp, "payload_type") {
             *self.payload_types.entry(pt).or_insert(0) += 1;
         }
-        if let Some(ssrc) = field_u32(fields, "ssrc") {
+        if let Some(ssrc) = field_u32(packet, rtp, "ssrc") {
             *self.ssrcs.entry(ssrc).or_insert(0) += 1;
         }
     }

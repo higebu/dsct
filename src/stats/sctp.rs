@@ -44,11 +44,10 @@ impl SctpStatsCollector {
         let Some(sctp) = packet.layer_by_name("SCTP") else {
             return;
         };
-        let fields = packet.layer_fields(sctp);
         self.total_packets += 1;
 
-        let src_port = field_u16(fields, "src_port");
-        let dst_port = field_u16(fields, "dst_port");
+        let src_port = field_u16(packet, sctp, "src_port");
+        let dst_port = field_u16(packet, sctp, "dst_port");
 
         if let Some(sp) = src_port {
             *self.src_ports.entry(sp.to_string()).or_insert(0) += 1;

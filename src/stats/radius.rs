@@ -38,10 +38,9 @@ impl RadiusStatsCollector {
         let Some(radius) = packet.layer_by_name("RADIUS") else {
             return;
         };
-        let fields = packet.layer_fields(radius);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, radius, fields, "code_name", "code") {
+        if let Some(name) = display_name(packet, radius, "code_name", "code") {
             *self.codes.entry(name).or_insert(0) += 1;
         }
     }

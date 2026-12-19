@@ -39,10 +39,9 @@ impl VxlanStatsCollector {
         let Some(vxlan) = packet.layer_by_name("VXLAN") else {
             return;
         };
-        let fields = packet.layer_fields(vxlan);
         self.total_packets += 1;
 
-        if let Some(vni) = field_u32(fields, "vni") {
+        if let Some(vni) = field_u32(packet, vxlan, "vni") {
             *self.vnis.entry(vni).or_insert(0) += 1;
         }
     }

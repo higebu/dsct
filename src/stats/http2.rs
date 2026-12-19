@@ -44,18 +44,17 @@ impl Http2StatsCollector {
         let Some(http2) = packet.layer_by_name("HTTP2") else {
             return;
         };
-        let fields = packet.layer_fields(http2);
         self.total_frames += 1;
 
-        if let Some(name) = display_name(packet, http2, fields, "frame_type_name", "frame_type") {
+        if let Some(name) = display_name(packet, http2, "frame_type_name", "frame_type") {
             *self.frame_types.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(name) = display_name(packet, http2, fields, "error_code_name", "error_code") {
+        if let Some(name) = display_name(packet, http2, "error_code_name", "error_code") {
             *self.error_codes.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(sid) = field_u32(fields, "stream_id") {
+        if let Some(sid) = field_u32(packet, http2, "stream_id") {
             *self.stream_ids.entry(sid).or_insert(0) += 1;
         }
     }

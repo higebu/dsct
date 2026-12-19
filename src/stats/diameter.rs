@@ -56,38 +56,37 @@ impl DiameterStatsCollector {
         let Some(diam) = packet.layer_by_name("Diameter") else {
             return;
         };
-        let fields = packet.layer_fields(diam);
         self.total_messages += 1;
 
-        if field_u8(fields, "is_request") == Some(1) {
+        if field_u8(packet, diam, "is_request") == Some(1) {
             self.total_requests += 1;
         } else {
             self.total_answers += 1;
         }
 
-        if let Some(name) = display_name(packet, diam, fields, "command_code_name", "command_code")
-        {
+        if let Some(name) = display_name(packet, diam, "command_code_name", "command_code") {
             *self.command_codes.entry(name).or_insert(0) += 1;
         }
-        if let Some(name) = display_name(
-            packet,
-            diam,
-            fields,
-            "application_id_name",
-            "application_id",
-        ) {
+        if let Some(name) = display_name(packet, diam, "application_id_name", "application_id") {
             *self.application_ids.entry(name).or_insert(0) += 1;
         }
 
         // Extract Result-Code or Experimental-Result-Code from AVPs.
-        if let Some(avps_field) = find_field(fields, "avps")
+        if let Some(avps_field) = find_field(packet, diam, "avps")
             && let FieldValue::Array(ref range) = avps_field.value
         {
-            for elem in packet.nested_fields(range) {
+            for elem in
+                crate::field_iter::top_level_fields(packet.nested_fields(range), range.start)
+            {
                 if let FieldValue::Object(ref obj_range) = elem.value {
                     let avp_fields = packet.nested_fields(obj_range);
-                    let code = avp_fields.iter().find_map(|f| match (&f.value, f.name()) {
-                        (FieldValue::U32(v), "code") => Some(*v),
+                    let code = crate::field_iter::top_level_field_by_name(
+                        avp_fields,
+                        obj_range.start,
+                        "code",
+                    )
+                    .and_then(|f| match f.value {
+                        FieldValue::U32(v) => Some(v),
                         _ => None,
                     });
                     let Some(avp_code) = code else {
@@ -99,15 +98,20 @@ impl DiameterStatsCollector {
                         continue;
                     }
                     // Try display name first, fall back to raw value string.
-                    let name = packet
-                        .resolve_nested_display_name(obj_range, "value_name")
-                        .map(|s| s.to_owned())
-                        .or_else(|| {
-                            avp_fields
-                                .iter()
-                                .find(|f| f.name() == "value")
-                                .map(|f| field_value_to_string(&f.value))
-                        });
+                    let name = crate::field_iter::nested_display_name(
+                        packet.buf(),
+                        obj_range,
+                        "value_name",
+                    )
+                    .map(|s| s.to_owned())
+                    .or_else(|| {
+                        crate::field_iter::top_level_field_by_name(
+                            avp_fields,
+                            obj_range.start,
+                            "value",
+                        )
+                        .map(|f| field_value_to_string(&f.value))
+                    });
                     if let Some(name) = name {
                         *self.result_codes.entry(name).or_insert(0) += 1;
                     }

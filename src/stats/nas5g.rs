@@ -122,15 +122,14 @@ impl Nas5gStatsCollector {
         let Some(nas) = packet.layer_by_name("NAS-5G") else {
             return;
         };
-        let fields = packet.layer_fields(nas);
         self.total_messages += 1;
 
-        let epd = field_u8(fields, "extended_protocol_discriminator");
+        let epd = field_u8(packet, nas, "extended_protocol_discriminator");
         if let Some(e) = epd {
             *self.epds.entry(epd_name(e).to_string()).or_insert(0) += 1;
         }
 
-        if let Some(mt) = field_u8(fields, "message_type") {
+        if let Some(mt) = field_u8(packet, nas, "message_type") {
             match epd {
                 Some(EPD_5GMM) => {
                     *self

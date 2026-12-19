@@ -46,28 +46,23 @@ impl DhcpStatsCollector {
         let Some(dhcp) = packet.layer_by_name("DHCP") else {
             return;
         };
-        let fields = packet.layer_fields(dhcp);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(
-            packet,
-            dhcp,
-            fields,
-            "dhcp_message_type_name",
-            "dhcp_message_type",
-        ) {
+        if let Some(name) =
+            display_name(packet, dhcp, "dhcp_message_type_name", "dhcp_message_type")
+        {
             *self.message_types.entry(name).or_insert(0) += 1;
         }
 
         // hostname is stored as Bytes in DHCP options.
-        if let Some(hostname_field) = find_field(fields, "hostname") {
+        if let Some(hostname_field) = find_field(packet, dhcp, "hostname") {
             let name = field_value_to_string(&hostname_field.value);
             if !name.is_empty() {
                 *self.hostnames.entry(name).or_insert(0) += 1;
             }
         }
 
-        if let Some(requested_ip_field) = find_field(fields, "requested_ip")
+        if let Some(requested_ip_field) = find_field(packet, dhcp, "requested_ip")
             && let FieldValue::Ipv4Addr(b) = &requested_ip_field.value
         {
             let addr = Ipv4Addr::from(*b);
