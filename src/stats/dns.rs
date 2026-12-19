@@ -263,6 +263,64 @@ mod tests {
     }
 
     #[test]
+    fn dns_query_name_from_non_str_value() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..20);
+        buf.push_field(test_desc("id", "Transaction ID"), FieldValue::U16(1), 0..2);
+        buf.push_field(test_desc("qr", "QR"), FieldValue::U8(0), 2..3);
+        let arr = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            12..14,
+        );
+        let obj = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 12..14);
+        buf.push_field(
+            test_desc("name", "Name"),
+            FieldValue::Bytes(b"example.com"),
+            12..12,
+        );
+        buf.push_field(test_desc("type", "Type"), FieldValue::U16(1), 12..14);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DnsStatsCollector::new();
+        c.process_packet(&pkt(&buf), Some(1.0));
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_queries, 1);
+        assert!(!stats.query_type_distribution.is_empty());
+    }
+
+    #[test]
+    fn dns_query_skips_non_u16_type() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..20);
+        buf.push_field(test_desc("id", "Transaction ID"), FieldValue::U16(1), 0..2);
+        buf.push_field(test_desc("qr", "QR"), FieldValue::U8(0), 2..3);
+        let arr = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            12..14,
+        );
+        let obj = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 12..14);
+        buf.push_field(
+            test_desc("name", "Name"),
+            FieldValue::Str("example.com"),
+            12..12,
+        );
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(1), 12..14);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DnsStatsCollector::new();
+        c.process_packet(&pkt(&buf), Some(1.0));
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_queries, 1);
+        assert!(stats.query_type_distribution.is_empty());
+    }
+
+    #[test]
     fn dns_query_name_frequency() {
         let mut c = DnsStatsCollector::new();
         let b1 = build_dns_query_buf(1, "example.com", 1);

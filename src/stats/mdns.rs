@@ -169,6 +169,36 @@ mod tests {
         assert_eq!(stats.total_queries, 3);
         assert_eq!(stats.top_query_names[0].name, "_http._tcp.local");
         assert_eq!(stats.top_query_names[0].count, 2);
+        assert!(!stats.query_type_distribution.is_empty());
+    }
+
+    #[test]
+    fn mdns_query_skips_non_u16_type() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("mDNS", None, &[], 0..20);
+        buf.push_field(test_desc("id", "ID"), FieldValue::U16(0), 0..2);
+        buf.push_field(test_desc("qr", "QR"), FieldValue::U8(0), 2..3);
+        let arr = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            12..14,
+        );
+        let obj = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 12..14);
+        buf.push_field(
+            test_desc("name", "Name"),
+            FieldValue::Str("device.local"),
+            12..12,
+        );
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(1), 12..14);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = MdnsStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_queries, 1);
+        assert!(stats.query_type_distribution.is_empty());
     }
 
     #[test]

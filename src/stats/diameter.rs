@@ -224,6 +224,55 @@ mod tests {
     }
 
     #[test]
+    fn diameter_collector_uses_result_code_display_name() {
+        fn result_display(
+            _: &packet_dissector_core::field::FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("DIAMETER_SUCCESS")
+        }
+        let value_desc = Box::leak(Box::new(packet_dissector_core::field::FieldDescriptor {
+            name: "value",
+            display_name: "Value",
+            field_type: packet_dissector_core::field::FieldType::U32,
+            optional: false,
+            children: None,
+            display_fn: Some(result_display),
+            format_fn: None,
+        }));
+
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Diameter", None, &[], 0..40);
+        buf.push_field(
+            test_desc("command_code", "Command Code"),
+            FieldValue::U32(272),
+            0..4,
+        );
+        buf.push_field(
+            test_desc("application_id", "Application ID"),
+            FieldValue::U32(4),
+            4..8,
+        );
+        buf.push_field(test_desc("is_request", "Request"), FieldValue::U8(0), 8..9);
+        let arr = buf.begin_container(test_desc("avps", "AVPs"), FieldValue::Array(0..0), 12..40);
+        let obj = buf.begin_container(test_desc("avp", "AVP"), FieldValue::Object(0..0), 12..24);
+        buf.push_field(
+            test_desc("code", "AVP Code"),
+            FieldValue::U32(DIAMETER_AVP_RESULT_CODE),
+            12..16,
+        );
+        buf.push_field(value_desc, FieldValue::U32(2001), 16..20);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DiameterStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.result_code_distribution[0].name, "DIAMETER_SUCCESS");
+    }
+
+    #[test]
     fn diameter_collector_no_result_code_when_absent() {
         let mut c = DiameterStatsCollector::new();
         let b = build_diameter_buf(257, 0, 1, None);

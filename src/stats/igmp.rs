@@ -189,6 +189,37 @@ mod tests {
     }
 
     #[test]
+    fn igmp_v3_group_records_collect_multicast_addresses() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("IGMP", None, &[], 0..16);
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(0x22), 0..1);
+        let arr = buf.begin_container(
+            test_desc("group_records", "Group Records"),
+            FieldValue::Array(0..0),
+            8..16,
+        );
+        let obj = buf.begin_container(
+            test_desc("group_record", "Group Record"),
+            FieldValue::Object(0..0),
+            8..16,
+        );
+        buf.push_field(
+            test_desc("multicast_address", "Multicast Address"),
+            FieldValue::Ipv4Addr([232, 1, 2, 3]),
+            12..16,
+        );
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = IgmpStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.top_group_addresses[0].name, "232.1.2.3");
+        assert_eq!(stats.top_group_addresses[0].count, 1);
+    }
+
+    #[test]
     fn igmp_ignores_non_igmp_packets() {
         let mut c = IgmpStatsCollector::new();
         let mut buf = DissectBuffer::new();

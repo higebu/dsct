@@ -86,3 +86,41 @@ impl DhcpStatsCollector {
 }
 
 super::impl_protocol_stats_collector!(DhcpStatsCollector, "dhcp", DhcpStats);
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_helpers::pkt;
+    use super::*;
+    use packet_dissector_core::packet::DissectBuffer;
+    use packet_dissector_test_alloc::test_desc;
+
+    #[test]
+    fn dhcp_collects_message_type_hostname_and_requested_ip() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DHCP", None, &[], 0..32);
+        buf.push_field(
+            test_desc("dhcp_message_type", "Message Type"),
+            FieldValue::U8(3),
+            0..1,
+        );
+        buf.push_field(
+            test_desc("hostname", "Hostname"),
+            FieldValue::Str("client1"),
+            1..8,
+        );
+        buf.push_field(
+            test_desc("requested_ip", "Requested IP"),
+            FieldValue::Ipv4Addr([10, 0, 0, 9]),
+            8..12,
+        );
+        buf.end_layer();
+
+        let mut c = DhcpStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_packets, 1);
+        assert!(!stats.message_type_distribution.is_empty());
+        assert_eq!(stats.top_hostnames[0].name, "client1");
+        assert_eq!(stats.top_requested_ips[0].name, "10.0.0.9");
+    }
+}

@@ -281,11 +281,10 @@ mod tests {
         buf.end_layer();
         let packet = pkt(&buf);
 
-        let Some((src, dst)) = extract_ip_pair(&packet) else {
-            panic!("expected extract_ip_pair to return Some");
-        };
-        assert_eq!(src, "10.0.0.1");
-        assert_eq!(dst, "10.0.0.2");
+        assert_eq!(
+            extract_ip_pair(&packet),
+            Some(("10.0.0.1".to_string(), "10.0.0.2".to_string()))
+        );
     }
 
     #[test]

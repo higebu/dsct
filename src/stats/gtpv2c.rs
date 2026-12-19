@@ -421,4 +421,85 @@ mod tests {
         assert_eq!(stats.plmn_distribution[1].name, "310-260");
         assert_eq!(stats.plmn_distribution[1].count, 1);
     }
+
+    #[test]
+    fn gtpv2c_uses_cause_value_display_name() {
+        fn cause_display(
+            _: &FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("Request accepted")
+        }
+        let cause_desc = Box::leak(Box::new(packet_dissector_core::field::FieldDescriptor {
+            name: "cause_value",
+            display_name: "Cause Value",
+            field_type: packet_dissector_core::field::FieldType::U8,
+            optional: false,
+            children: None,
+            display_fn: Some(cause_display),
+            format_fn: None,
+        }));
+
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("GTPv2-C", None, &[], 0..40);
+        buf.push_field(
+            test_desc("message_type", "Message Type"),
+            FieldValue::U32(33),
+            0..1,
+        );
+        let arr = buf.begin_container(test_desc("ies", "IEs"), FieldValue::Array(0..0), 8..40);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 8..20);
+        buf.push_field(test_desc("type", "Type"), FieldValue::U32(IE_CAUSE), 8..9);
+        let val_obj =
+            buf.begin_container(test_desc("value", "Value"), FieldValue::Object(0..0), 9..20);
+        buf.push_field(cause_desc, FieldValue::U8(16), 9..10);
+        buf.end_container(val_obj);
+        buf.end_container(ie_obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = Gtpv2cStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        let causes = &stats.cause_per_message_type["33"];
+        assert_eq!(causes[0].name, "Request accepted");
+    }
+
+    #[test]
+    fn gtpv2c_skips_ies_with_unexpected_field_types() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("GTPv2-C", None, &[], 0..40);
+        buf.push_field(
+            test_desc("message_type", "Message Type"),
+            FieldValue::U32(32),
+            0..1,
+        );
+        let arr = buf.begin_container(test_desc("ies", "IEs"), FieldValue::Array(0..0), 8..40);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 8..20);
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(1), 8..9);
+        buf.end_container(ie_obj);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 20..40);
+        buf.push_field(
+            test_desc("type", "Type"),
+            FieldValue::U32(IE_SERVING_NETWORK),
+            20..21,
+        );
+        let val_obj = buf.begin_container(
+            test_desc("value", "Value"),
+            FieldValue::Object(0..0),
+            21..40,
+        );
+        buf.push_field(test_desc("mcc", "MCC"), FieldValue::U16(440), 21..23);
+        buf.push_field(test_desc("mnc", "MNC"), FieldValue::U16(10), 23..25);
+        buf.end_container(val_obj);
+        buf.end_container(ie_obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = Gtpv2cStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_messages, 1);
+        assert!(stats.plmn_distribution.is_empty());
+    }
 }

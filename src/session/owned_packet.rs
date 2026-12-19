@@ -434,6 +434,39 @@ mod tests {
     }
 
     #[test]
+    fn resolve_display_name_uses_top_level_base_field() {
+        fn test_display(
+            _: &packet_dissector_core::field::FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("forty-two")
+        }
+        static DISPLAY_DESC: FieldDescriptor = FieldDescriptor {
+            name: "test",
+            display_name: "Test",
+            field_type: FieldType::U16,
+            optional: false,
+            children: None,
+            display_fn: Some(test_display),
+            format_fn: None,
+        };
+
+        let data = [0u8; 14];
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Test", None, &[], 0..14);
+        buf.push_field(&DISPLAY_DESC, FieldValue::U16(42), 0..2);
+        buf.end_layer();
+
+        let owned = OwnedPacket::from_dissect_buf(&buf, &data);
+        let layer = owned.layer_by_name("Test").unwrap();
+        assert_eq!(
+            owned.resolve_display_name(layer, "test_name"),
+            Some("forty-two")
+        );
+        assert_eq!(owned.resolve_display_name(layer, "missing_name"), None);
+    }
+
+    #[test]
     fn field_by_name_ignores_nested_child_with_the_same_name() {
         let data = [0u8; 14];
         let mut buf = DissectBuffer::new();

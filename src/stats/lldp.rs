@@ -198,6 +198,24 @@ mod tests {
     }
 
     #[test]
+    fn lldp_ignores_tlv_with_non_u8_type() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("LLDP", None, &[], 0..10);
+        let arr = buf.begin_container(test_desc("tlvs", "TLVs"), FieldValue::Array(0..0), 0..10);
+        let tlv = buf.begin_container(test_desc("tlv", "TLV"), FieldValue::Object(0..0), 0..10);
+        buf.push_field(test_desc("type", "TLV Type"), FieldValue::U16(1), 0..2);
+        buf.end_container(tlv);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = LldpStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_packets, 1);
+        assert!(stats.tlv_type_distribution.is_empty());
+    }
+
+    #[test]
     fn lldp_ignores_non_lldp_packets() {
         let mut c = LldpStatsCollector::new();
         let mut buf = DissectBuffer::new();

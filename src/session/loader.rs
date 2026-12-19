@@ -808,6 +808,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extract_info_dns_query_name_from_bytes() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..0);
+        push_field(&mut buf, "qr", FieldValue::U8(0));
+        let q_idx = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            0..0,
+        );
+        let obj_idx = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 0..0);
+        push_field(&mut buf, "name", FieldValue::Bytes(b"example.com"));
+        buf.end_container(obj_idx);
+        buf.end_container(q_idx);
+        buf.end_layer();
+        let info = extract_info(&buf, b"example.com");
+        assert!(info.starts_with("Query "), "{info}");
+    }
+
+    #[test]
     fn extract_info_dns_query() {
         // Build: DNS layer with qr=0, questions=[{name: "example.com"}]
         let name_data: &str = "example.com";
@@ -834,6 +853,54 @@ pub(crate) mod tests {
         push_field(&mut buf, "qr", FieldValue::U8(1));
         buf.end_layer();
         assert_eq!(extract_info(&buf, &[]), "Response");
+    }
+
+    #[test]
+    fn extract_info_http_request_non_str_uri_falls_through() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("HTTP", None, &[], 0..0);
+        push_field(&mut buf, "method", FieldValue::Str("GET"));
+        push_field(&mut buf, "uri", FieldValue::U16(1));
+        buf.end_layer();
+        let info = extract_info(&buf, &[]);
+        assert_ne!(info, "GET 1");
+    }
+
+    #[test]
+    fn extract_info_tls_handshake_skips_non_object_messages() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("TLS", None, &[], 0..0);
+        let arr = buf.begin_container(
+            test_desc("handshake_messages", "Handshake Messages"),
+            FieldValue::Array(0..0),
+            0..0,
+        );
+        buf.push_field(test_desc("skip", "Skip"), FieldValue::U8(1), 0..1);
+        let obj = buf.begin_container(
+            test_desc("handshake", "Handshake"),
+            FieldValue::Object(0..0),
+            0..0,
+        );
+        push_field_with_display(&mut buf, "type", FieldValue::U8(1), |_, _| {
+            Some("Client Hello")
+        });
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+        assert_eq!(
+            first_tls_handshake_type_name(&buf, buf.layer_by_name("TLS").unwrap()),
+            Some("Client Hello")
+        );
+    }
+
+    #[test]
+    fn extract_info_fallback_skips_empty_short_fields() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("CUSTOM", None, &[], 0..0);
+        push_field(&mut buf, "raw", FieldValue::Bytes(&[0xff]));
+        push_field(&mut buf, "code", FieldValue::U8(7));
+        buf.end_layer();
+        assert_eq!(extract_info(&buf, &[]), "code=7");
     }
 
     #[test]
