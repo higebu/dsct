@@ -35,6 +35,7 @@ cargo check --all-targets
 cargo fmt -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo clippy --all-targets --features session -- -D warnings
+cargo clippy --all-targets --no-default-features --features "$feats" -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 taplo fmt --check
 ```
