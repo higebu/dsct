@@ -86,26 +86,67 @@ mod tests {
     #[test]
     fn only_this_module_reads_cache_dir_environment() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut offenders = Vec::new();
-        visit_rs(&src, &mut |path, text| {
-            if path.ends_with("cache_dir.rs") {
-                return;
-            }
-            if text.contains("env::var(\"DSCT_CACHE_DIR\")") {
-                offenders.push(path.display().to_string());
-                return;
-            }
-            if path.ends_with("tui/state.rs") {
-                return;
-            }
-            if text.contains("env::var(\"XDG_CACHE_HOME\")") {
-                offenders.push(path.display().to_string());
-            }
-        });
+        let offenders = cache_dir_environment_offenders(&src);
         assert!(
             offenders.is_empty(),
             "read cache directory environment through crate::cache_dir::from_env: {offenders:?}"
         );
+    }
+
+    fn cache_dir_environment_offenders(src: &std::path::Path) -> Vec<String> {
+        let mut offenders = Vec::new();
+        visit_rs(src, &mut |path, text| {
+            if reads_cache_dir_environment(path, text) {
+                offenders.push(path.display().to_string());
+            }
+        });
+        offenders
+    }
+
+    #[test]
+    fn names_a_file_that_reads_dsct_cache_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.rs");
+        std::fs::write(&path, "let dir = std::env::var(\"DSCT_CACHE_DIR\");\n").unwrap();
+        let offenders = cache_dir_environment_offenders(dir.path());
+        assert_eq!(offenders, vec![path.display().to_string()]);
+    }
+
+    fn reads_cache_dir_environment(path: &std::path::Path, text: &str) -> bool {
+        if path.ends_with("cache_dir.rs") {
+            return false;
+        }
+        if text.contains("env::var(\"DSCT_CACHE_DIR\")") {
+            return true;
+        }
+        if path.ends_with("tui/state.rs") {
+            return false;
+        }
+        text.contains("env::var(\"XDG_CACHE_HOME\")")
+    }
+
+    #[test]
+    fn reports_a_second_dsct_cache_dir_reader() {
+        assert!(reads_cache_dir_environment(
+            std::path::Path::new("src/session/mod.rs"),
+            "let dir = std::env::var(\"DSCT_CACHE_DIR\");"
+        ));
+    }
+
+    #[test]
+    fn reports_a_second_xdg_cache_home_reader() {
+        assert!(reads_cache_dir_environment(
+            std::path::Path::new("src/session/mod.rs"),
+            "let dir = std::env::var(\"XDG_CACHE_HOME\");"
+        ));
+    }
+
+    #[test]
+    fn allows_tui_history_to_read_xdg_cache_home() {
+        assert!(!reads_cache_dir_environment(
+            std::path::Path::new("src/tui/state.rs"),
+            "let dir = std::env::var(\"XDG_CACHE_HOME\");"
+        ));
     }
 
     fn visit_rs(dir: &std::path::Path, f: &mut impl FnMut(&std::path::Path, &str)) {

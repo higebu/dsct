@@ -282,6 +282,17 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn default_db_path_returns_a_database_path() {
+        let db = default_db_path(Path::new("cap.pcap"));
+        let name = db.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        assert!(
+            name.ends_with(DB_SUFFIX),
+            "expected a sqlite index path, got {}",
+            db.display()
+        );
+    }
+
+    #[test]
     fn default_db_path_falls_back_to_sidecar_without_cache_dir() {
         assert_eq!(
             db_path_in(Path::new("/tmp/cap.pcap"), None),
