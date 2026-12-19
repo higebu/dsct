@@ -53,55 +53,6 @@ pub const DB_SUFFIX: &str = ".dsct.sqlite";
 /// The 16-byte header every SQLite 3 database starts with.
 const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 
-/// Resolve the per-user cache directory dsct's database files live in from
-/// explicit values, without touching process environment.
-///
-/// Resolution order: `dsct_cache_dir` as given, else `xdg_cache_home/dsct`,
-/// else `home/.cache/dsct`. An empty string for any of these is treated as
-/// unset (a variable set to `""` should not silently relocate the cache to
-/// the process's current directory). Returns `None` when none can be
-/// determined, in which case callers fall back to the historical sidecar
-/// path next to the capture.
-fn resolve_cache_dir(
-    dsct_cache_dir: Option<&str>,
-    xdg_cache_home: Option<&str>,
-    home: Option<&str>,
-) -> Option<PathBuf> {
-    if let Some(dir) = dsct_cache_dir.filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(dir));
-    }
-    if let Some(dir) = xdg_cache_home.filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(dir).join("dsct"));
-    }
-    if let Some(home) = home.filter(|s| !s.is_empty()) {
-        return Some(PathBuf::from(home).join(".cache").join("dsct"));
-    }
-    None
-}
-
-/// The per-user cache directory for dsct's database files, derived from the
-/// process environment.
-///
-/// Resolution order: `$DSCT_CACHE_DIR`, else `$XDG_CACHE_HOME/dsct`, else
-/// `$HOME/.cache/dsct`. `None` when none of these environment variables is
-/// set.
-///
-/// This is the only place the environment is read: callers (the CLI and the
-/// MCP server) call it once and pass the result to [`IndexRequest::cache_dir`],
-/// so the resolution itself stays a pure function of its inputs and tests can
-/// point the cache at a temporary directory without mutating process-wide
-/// state.
-pub fn cache_dir() -> Option<PathBuf> {
-    let dsct_cache_dir = std::env::var("DSCT_CACHE_DIR").ok();
-    let xdg_cache_home = std::env::var("XDG_CACHE_HOME").ok();
-    let home = std::env::var("HOME").ok();
-    resolve_cache_dir(
-        dsct_cache_dir.as_deref(),
-        xdg_cache_home.as_deref(),
-        home.as_deref(),
-    )
-}
-
 /// FNV-1a 64-bit hash (<https://datatracker.ietf.org/doc/html/draft-eastlake-fnv>).
 ///
 /// Dependency-free and stable across platforms/runs for identical byte
@@ -121,8 +72,8 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 /// Build the database path for `capture` given an explicit cache directory
 /// (or `None` to fall back to the sidecar path next to the capture).
 ///
-/// Callers pass the cache directory explicitly (see [`cache_dir`]) so path
-/// construction never reads the environment itself.
+/// Callers pass the cache directory explicitly (see [`crate::cache_dir::from_env`])
+/// so path construction never reads the environment itself.
 pub fn db_path_in(capture: &Path, cache_dir: Option<&Path>) -> PathBuf {
     let Some(dir) = cache_dir else {
         let mut name = capture.as_os_str().to_os_string();
@@ -159,12 +110,12 @@ pub fn db_path_in(capture: &Path, cache_dir: Option<&Path>) -> PathBuf {
 /// falls back to the historical sidecar path next to the capture
 /// (`<capture>.dsct.sqlite`).
 ///
-/// This is [`cache_dir`] + [`db_path_in`] in one call, for callers that
-/// want the environment-derived default. [`resolve_index`] does not use it:
-/// it takes the cache directory from [`IndexRequest::cache_dir`] instead,
-/// so the environment is read once, by the CLI or MCP entry point.
+/// This is [`crate::cache_dir::from_env`] + [`db_path_in`] in one call, for
+/// callers that want the environment-derived default. [`resolve_index`] does
+/// not use it: it takes the cache directory from [`IndexRequest::cache_dir`]
+/// instead, so the environment is read once, by the CLI or MCP entry point.
 pub fn default_db_path(capture: &Path) -> PathBuf {
-    db_path_in(capture, cache_dir().as_deref())
+    db_path_in(capture, crate::cache_dir::from_env().as_deref())
 }
 
 /// Return `true` when the file at `path` starts with the SQLite 3 magic header.
@@ -210,7 +161,7 @@ pub struct IndexRequest<'a> {
     /// Cache directory the default database path is derived from when `db`
     /// is `None`; `None` falls back to the sidecar path next to the capture.
     ///
-    /// The CLI and the MCP server pass [`cache_dir()`], tests pass a
+    /// The CLI and the MCP server pass [`crate::cache_dir::from_env()`], tests pass a
     /// temporary directory.
     pub cache_dir: Option<&'a Path>,
 }
@@ -409,44 +360,6 @@ mod tests {
                 .unwrap()
                 .starts_with("does-not-exist.pcap-")
         );
-    }
-
-    #[test]
-    fn resolve_cache_dir_prefers_dsct_cache_dir() {
-        assert_eq!(
-            resolve_cache_dir(Some("/custom/cache"), Some("/xdg/cache"), Some("/home/u")),
-            Some(PathBuf::from("/custom/cache"))
-        );
-    }
-
-    #[test]
-    fn resolve_cache_dir_falls_back_to_xdg_cache_home() {
-        assert_eq!(
-            resolve_cache_dir(None, Some("/xdg/cache"), Some("/home/u")),
-            Some(PathBuf::from("/xdg/cache/dsct"))
-        );
-    }
-
-    #[test]
-    fn resolve_cache_dir_falls_back_to_home() {
-        assert_eq!(
-            resolve_cache_dir(None, None, Some("/home/u")),
-            Some(PathBuf::from("/home/u/.cache/dsct"))
-        );
-    }
-
-    #[test]
-    fn resolve_cache_dir_none_when_nothing_set() {
-        assert_eq!(resolve_cache_dir(None, None, None), None);
-    }
-
-    #[test]
-    fn resolve_cache_dir_treats_empty_string_as_unset() {
-        assert_eq!(
-            resolve_cache_dir(Some(""), Some(""), Some("/home/u")),
-            Some(PathBuf::from("/home/u/.cache/dsct"))
-        );
-        assert_eq!(resolve_cache_dir(Some(""), Some(""), Some("")), None);
     }
 
     #[test]
