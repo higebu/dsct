@@ -89,7 +89,6 @@ mod tests {
     use crate::stats::test_helpers::pkt;
     use packet_dissector_core::field::FieldValue;
     use packet_dissector_core::packet::DissectBuffer;
-    #[allow(unused_imports)]
     use packet_dissector_test_alloc::test_desc;
 
     fn build_arp_buf(
