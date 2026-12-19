@@ -166,6 +166,19 @@ impl Session {
     /// [`ordered_tick`](Self::ordered_tick)), so a frontend can show the
     /// first packets while a large file is still being read.
     pub fn open(file: &Path, decode_as_args: Vec<String>) -> Result<Self> {
+        Self::open_with_cache_dir(
+            file,
+            decode_as_args,
+            crate::cache_dir::from_env().as_deref(),
+        )
+    }
+
+    /// Open `file` and spill ordered dissection into `cache_dir`.
+    pub(crate) fn open_with_cache_dir(
+        file: &Path,
+        decode_as_args: Vec<String>,
+        cache_dir: Option<&Path>,
+    ) -> Result<Self> {
         let registry = new_registry(&decode_as_args)?;
 
         // Memory-map the file for display/dissection on the caller's thread.
@@ -181,7 +194,7 @@ impl Session {
         let ordered = OrderedPass::spawn(
             loader::open_and_mmap(file)?,
             new_registry(&decode_as_args)?,
-            crate::cache_dir::from_env().as_deref(),
+            cache_dir,
         )?;
 
         let mut session = Self::new(capture, Vec::new(), registry, file, decode_as_args);
@@ -592,18 +605,11 @@ impl Session {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
 mod tests {
     use std::io::Write;
     use std::time::{Duration, Instant};
 
     use super::*;
-
-    /// Serialize tests that mutate environment variables.
-    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
 
     /// A pcap file with `n` UDP packets.
     fn write_pcap(n: usize) -> tempfile::NamedTempFile {
@@ -632,16 +638,8 @@ mod tests {
 
     /// [`Session::open`] with the cache directory in a temp directory.
     fn open(path: &Path, decode_as_args: Vec<String>) -> Result<Session> {
-        let _lock = env_lock();
         let cache = tempfile::tempdir().unwrap();
-        unsafe {
-            std::env::set_var("DSCT_CACHE_DIR", cache.path());
-        }
-        let session = Session::open(path, decode_as_args);
-        unsafe {
-            std::env::remove_var("DSCT_CACHE_DIR");
-        }
-        session
+        Session::open_with_cache_dir(path, decode_as_args, Some(cache.path()))
     }
 
     /// Call [`Session::index_tick`] until indexing ends, returning how many
@@ -658,6 +656,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         reloads
+    }
+
+    #[test]
+    fn public_open_starts_indexing() {
+        let tmp = write_pcap(1);
+        let session = Session::open(tmp.path(), vec![]).unwrap();
+        assert!(session.is_indexing());
+        assert!(session.ordered.is_some());
     }
 
     #[test]
