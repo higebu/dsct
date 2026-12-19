@@ -75,6 +75,10 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -D warnings
       # The session module must build without the TUI.
       - run: cargo clippy --all-targets --features session -- -D warnings
+      # sqlite is a default feature. Clippy without it so cfg-only mut cannot hide.
+      - run: |
+          feats=$(python3 -c "import pathlib,tomllib; data=tomllib.loads(pathlib.Path('Cargo.toml').read_text()); print(','.join(f for f in data['features']['default'] if f != 'sqlite'))")
+          cargo clippy --all-targets --no-default-features --features "$feats" -- -D warnings
 
   doc:
     runs-on: ubuntu-latest
