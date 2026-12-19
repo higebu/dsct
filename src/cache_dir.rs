@@ -75,6 +75,21 @@ mod tests {
     }
 
     #[test]
+    fn from_env_matches_resolve_of_the_current_environment() {
+        let dsct_cache_dir = std::env::var("DSCT_CACHE_DIR").ok();
+        let xdg_cache_home = std::env::var("XDG_CACHE_HOME").ok();
+        let home = std::env::var("HOME").ok();
+        assert_eq!(
+            from_env(),
+            resolve(
+                dsct_cache_dir.as_deref(),
+                xdg_cache_home.as_deref(),
+                home.as_deref(),
+            )
+        );
+    }
+
+    #[test]
     fn treats_empty_string_as_unset() {
         assert_eq!(
             resolve(Some(""), Some(""), Some("/home/u")),
