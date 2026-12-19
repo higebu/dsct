@@ -232,13 +232,25 @@ const HISTORY_MAX_ENTRIES: usize = 1000;
 /// 2. `$XDG_CACHE_HOME/dsct/filter_history`
 /// 3. `$HOME/.local/state/dsct/filter_history`
 pub fn history_path() -> Option<PathBuf> {
-    if let Ok(state) = std::env::var("XDG_STATE_HOME") {
+    history_path_from(
+        std::env::var("XDG_STATE_HOME").ok().as_deref(),
+        std::env::var("XDG_CACHE_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+    )
+}
+
+fn history_path_from(
+    xdg_state_home: Option<&str>,
+    xdg_cache_home: Option<&str>,
+    home: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(state) = nonempty_env(xdg_state_home) {
         return Some(PathBuf::from(state).join("dsct").join("filter_history"));
     }
-    if let Ok(cache) = std::env::var("XDG_CACHE_HOME") {
+    if let Some(cache) = nonempty_env(xdg_cache_home) {
         return Some(PathBuf::from(cache).join("dsct").join("filter_history"));
     }
-    if let Ok(home) = std::env::var("HOME") {
+    if let Some(home) = nonempty_env(home) {
         return Some(
             PathBuf::from(home)
                 .join(".local/state/dsct")
@@ -246,6 +258,10 @@ pub fn history_path() -> Option<PathBuf> {
         );
     }
     None
+}
+
+fn nonempty_env(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.is_empty())
 }
 
 /// Load filter history from disk.  Returns an empty `Vec` on any error.
@@ -365,5 +381,26 @@ mod tests {
         // history_path() should return Some in most environments (HOME is set).
         // We just test it doesn't panic.
         let _ = history_path();
+    }
+
+    #[test]
+    fn empty_xdg_state_home_falls_through_to_cache() {
+        assert_eq!(
+            history_path_from(Some(""), Some("/xdg-cache"), Some("/home/user")),
+            Some(PathBuf::from("/xdg-cache/dsct/filter_history"))
+        );
+    }
+
+    #[test]
+    fn empty_xdg_cache_home_falls_through_to_home() {
+        assert_eq!(
+            history_path_from(None, Some(""), Some("/home/user")),
+            Some(PathBuf::from("/home/user/.local/state/dsct/filter_history"))
+        );
+    }
+
+    #[test]
+    fn empty_home_yields_no_history_path() {
+        assert_eq!(history_path_from(Some(""), Some(""), Some("")), None);
     }
 }
