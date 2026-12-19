@@ -4,6 +4,7 @@ use packet_dissector_core::field::{Field, FieldValue};
 use packet_dissector_core::packet::{DissectBuffer, Layer, Packet};
 
 use crate::field_format::format_field_to_string;
+use crate::field_iter::top_level_fields;
 
 use super::state::TreeNode;
 
@@ -21,9 +22,8 @@ pub fn build_tree(packet: &Packet<'_, '_>) -> Vec<TreeNode> {
     let mut nodes = Vec::new();
     for layer in buf.layers() {
         let all_fields = buf.layer_fields(layer);
-        // Collect top-level field indices (skip children of containers).
-        let top_level = collect_top_level_indices(all_fields, layer.field_range.start);
-        let top_fields: Vec<&Field<'_>> = top_level.iter().map(|&i| &all_fields[i]).collect();
+        let top_fields: Vec<&Field<'_>> =
+            top_level_fields(all_fields, layer.field_range.start).collect();
         let display_fn_count = top_fields
             .iter()
             .filter(|f| {
@@ -47,26 +47,6 @@ pub fn build_tree(packet: &Packet<'_, '_>) -> Vec<TreeNode> {
         }
     }
     nodes
-}
-
-/// Collect indices of top-level fields (not children of containers).
-fn collect_top_level_indices(fields: &[Field<'_>], base: u32) -> Vec<usize> {
-    let mut result = Vec::new();
-    let mut i = 0;
-    while i < fields.len() {
-        result.push(i);
-        match &fields[i].value {
-            FieldValue::Array(range) | FieldValue::Object(range) => {
-                // Skip all children of this container.
-                let children_end = (range.end - base) as usize;
-                i = children_end;
-            }
-            _ => {
-                i += 1;
-            }
-        }
-    }
-    result
 }
 
 /// Emit a virtual `_name` node from a field's `display_fn`, if present.
@@ -115,35 +95,31 @@ fn push_field(
     match &field.value {
         FieldValue::Object(range) => {
             let fields = buf.nested_fields(range);
-            for child in fields {
+            for child in top_level_fields(fields, range.start) {
                 push_field(nodes, child, depth + 1, buf, data, layer);
                 push_display_fn_node(nodes, child, fields, depth + 1);
             }
         }
         FieldValue::Array(range) => {
-            let elements = buf.nested_fields(range);
-            let mut idx = 0;
-            let mut i = 0;
-            while i < elements.len() {
-                let elem = &elements[i];
+            for (idx, elem) in top_level_fields(buf.nested_fields(range), range.start).enumerate() {
                 match &elem.value {
                     FieldValue::Object(obj_range) => {
                         let obj_fields = buf.nested_fields(obj_range);
-                        let dfn_count = display_fn_count(obj_fields);
+                        let dfn_count = display_fn_count(obj_fields, obj_range.start);
+                        let child_count =
+                            top_level_fields(obj_fields, obj_range.start).count() + dfn_count;
                         nodes.push(TreeNode {
                             label: format!("[{idx}]"),
                             depth: depth + 1,
                             expanded: true,
                             byte_range: elem.range.clone(),
-                            children_count: obj_fields.len() + dfn_count,
+                            children_count: child_count,
                             is_layer: false,
                         });
-                        for child in obj_fields {
+                        for child in top_level_fields(obj_fields, obj_range.start) {
                             push_field(nodes, child, depth + 2, buf, data, layer);
                             push_display_fn_node(nodes, child, obj_fields, depth + 2);
                         }
-                        // Skip past the container's children in the flat buffer
-                        i = obj_range.end as usize - range.start as usize;
                     }
                     _ => {
                         let formatted = format_field(elem, data, layer, buf);
@@ -155,10 +131,8 @@ fn push_field(
                             children_count: 0,
                             is_layer: false,
                         });
-                        i += 1;
                     }
                 }
-                idx += 1;
             }
         }
         _ => {}
@@ -166,9 +140,8 @@ fn push_field(
 }
 
 /// Count the number of fields in an object that have a `display_fn` producing a value.
-fn display_fn_count(fields: &[Field<'_>]) -> usize {
-    fields
-        .iter()
+fn display_fn_count(fields: &[Field<'_>], base: u32) -> usize {
+    top_level_fields(fields, base)
         .filter(|f| {
             f.descriptor
                 .display_fn
@@ -181,27 +154,9 @@ fn count_children(value: &FieldValue<'_>, buf: &DissectBuffer<'_>) -> usize {
     match value {
         FieldValue::Object(range) => {
             let fields = buf.nested_fields(range);
-            fields.len() + display_fn_count(fields)
+            top_level_fields(fields, range.start).count() + display_fn_count(fields, range.start)
         }
-        FieldValue::Array(range) => {
-            // Count top-level array elements (each Object element is one item,
-            // not the flattened count of all nested fields).
-            let children = buf.nested_fields(range);
-            let mut count = 0;
-            let mut i = 0;
-            while i < children.len() {
-                count += 1;
-                match &children[i].value {
-                    FieldValue::Object(obj_range) => {
-                        i = (obj_range.end - range.start) as usize;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-            count
-        }
+        FieldValue::Array(range) => top_level_fields(buf.nested_fields(range), range.start).count(),
         _ => 0,
     }
 }
@@ -508,6 +463,34 @@ mod tests {
         assert_eq!(nodes[2].depth, 2);
         assert!(nodes[2].label.contains("A: 1"));
         assert!(nodes[3].label.contains("B: 2"));
+    }
+
+    #[test]
+    fn build_tree_does_not_promote_grandchild_fields_to_siblings() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Test", None, &[], 0..10);
+        let outer =
+            buf.begin_container(test_desc("outer", "Outer"), FieldValue::Object(0..0), 0..2);
+        let inner =
+            buf.begin_container(test_desc("inner", "Inner"), FieldValue::Object(0..0), 0..1);
+        buf.push_field(test_desc("leaf", "Leaf"), FieldValue::U8(1), 0..1);
+        buf.end_container(inner);
+        buf.push_field(test_desc("tail", "Tail"), FieldValue::U8(2), 1..2);
+        buf.end_container(outer);
+        buf.end_layer();
+
+        let data: &[u8] = &[0u8; 10];
+        let packet = make_packet(&buf, data);
+        let nodes = build_tree(&packet);
+        let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
+        let leaf_nodes: Vec<_> = nodes.iter().filter(|n| n.label.contains("Leaf:")).collect();
+        assert_eq!(
+            leaf_nodes.len(),
+            1,
+            "grandchild must appear once: {labels:?}"
+        );
+        assert_eq!(leaf_nodes[0].depth, 3);
+        assert_eq!(nodes[1].children_count, 2);
     }
 
     #[test]

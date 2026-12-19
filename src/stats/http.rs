@@ -47,10 +47,8 @@ impl HttpStatsCollector {
         let Some(http) = packet.layer_by_name("HTTP") else {
             return;
         };
-        let fields = packet.layer_fields(http);
-
         // Detect request vs response via presence of `method` or `status_code`.
-        if let Some(method) = field_str(fields, "method") {
+        if let Some(method) = field_str(packet, http, "method") {
             self.total_requests += 1;
             if let Some(count) = self.methods.get_mut(method) {
                 *count += 1;
@@ -58,10 +56,10 @@ impl HttpStatsCollector {
                 self.methods.insert(method.to_string(), 1);
             }
 
-            if let Some(uri) = field_str(fields, "uri") {
+            if let Some(uri) = field_str(packet, http, "uri") {
                 *self.uris.entry(uri.to_string()).or_insert(0) += 1;
             }
-        } else if let Some(code) = field_u16(fields, "status_code") {
+        } else if let Some(code) = field_u16(packet, http, "status_code") {
             self.total_responses += 1;
             *self.status_codes.entry(code).or_insert(0) += 1;
         }

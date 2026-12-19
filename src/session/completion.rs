@@ -179,14 +179,16 @@ impl CompletionEngine {
                     .find(|l| protocol_names_match(l.name, protocol))
             {
                 // Try direct field first, then nested path traversal.
-                if let Some(f) = buf.field_by_name(layer, field) {
+                if let Some(f) = crate::field_iter::layer_field_by_name(buf, layer, field) {
                     let v = format_field_for_completion(f, data, layer, buf);
                     if !v.is_empty() {
                         seen.insert(v);
                     }
                 } else if let Some(base_name) = field.strip_suffix("_name") {
                     // Virtual `_name` field: resolve via display_fn on the base field.
-                    if let Some(base_field) = buf.field_by_name(layer, base_name) {
+                    if let Some(base_field) =
+                        crate::field_iter::layer_field_by_name(buf, layer, base_name)
+                    {
                         if let Some(display_fn) = base_field.descriptor.display_fn {
                             let siblings = buf.layer_fields(layer);
                             if let Some(display_value) = display_fn(&base_field.value, siblings) {
@@ -196,6 +198,7 @@ impl CompletionEngine {
                     } else {
                         collect_nested_values(
                             buf.layer_fields(layer),
+                            layer.field_range.start,
                             field,
                             &mut seen,
                             buf,
@@ -206,6 +209,7 @@ impl CompletionEngine {
                 } else {
                     collect_nested_values(
                         buf.layer_fields(layer),
+                        layer.field_range.start,
                         field,
                         &mut seen,
                         buf,
@@ -291,7 +295,10 @@ fn discover_field_paths(
                 .find(|l| protocol_names_match(l.name, protocol))
         {
             let prefix = protocol.to_string();
-            for field in buf.layer_fields(layer) {
+            for field in crate::field_iter::top_level_fields(
+                buf.layer_fields(layer),
+                layer.field_range.start,
+            ) {
                 collect_field_paths(
                     &field.value,
                     &format!("{prefix}.{}", field.name()),
@@ -320,14 +327,14 @@ fn collect_field_paths(
 ) {
     match fv {
         FieldValue::Object(range) => {
-            for f in buf.nested_fields(range) {
+            for f in crate::field_iter::container_fields(buf, range) {
                 let path = format!("{prefix}.{}", f.name());
                 paths.insert(path.clone());
                 collect_field_paths(&f.value, &path, paths, buf);
             }
         }
         FieldValue::Array(range) => {
-            for elem in buf.nested_fields(range) {
+            for elem in crate::field_iter::container_fields(buf, range) {
                 collect_field_paths(&elem.value, prefix, paths, buf);
             }
         }
@@ -340,6 +347,7 @@ fn collect_field_paths(
 /// Handles Array (iterates all elements) and Object (navigates by field name) nesting.
 fn collect_nested_values(
     fields: &[Field<'_>],
+    base: u32,
     path: &str,
     seen: &mut HashSet<String>,
     buf: &DissectBuffer<'_>,
@@ -351,7 +359,7 @@ fn collect_nested_values(
         None => (path, None),
     };
 
-    for field in fields {
+    for field in crate::field_iter::top_level_fields(fields, base) {
         if field.name() == head {
             match tail {
                 Some(rest) => {
@@ -378,11 +386,17 @@ fn collect_nested_value(
     layer: &Layer,
 ) {
     match fv {
-        FieldValue::Object(range) => {
-            collect_nested_values(buf.nested_fields(range), path, seen, buf, data, layer)
-        }
+        FieldValue::Object(range) => collect_nested_values(
+            buf.nested_fields(range),
+            range.start,
+            path,
+            seen,
+            buf,
+            data,
+            layer,
+        ),
         FieldValue::Array(range) => {
-            for elem in buf.nested_fields(range) {
+            for elem in crate::field_iter::container_fields(buf, range) {
                 collect_nested_value(&elem.value, path, seen, buf, data, layer);
             }
         }
@@ -679,6 +693,28 @@ mod tests {
     }
 
     #[test]
+    fn collect_field_paths_does_not_flatten_grandchild_onto_parent() {
+        let mut buf = DissectBuffer::new();
+        let outer =
+            buf.begin_container(test_desc("outer", "Outer"), FieldValue::Object(0..0), 0..0);
+        let inner =
+            buf.begin_container(test_desc("inner", "Inner"), FieldValue::Object(0..0), 0..0);
+        buf.push_field(test_desc("leaf", "Leaf"), FieldValue::U8(1), 0..0);
+        buf.end_container(inner);
+        buf.end_container(outer);
+        let fv = FieldValue::Object(0..3);
+        let mut paths = HashSet::new();
+        collect_field_paths(&fv, "Proto", &mut paths, &buf);
+        assert!(paths.contains("Proto.outer"));
+        assert!(paths.contains("Proto.outer.inner"));
+        assert!(paths.contains("Proto.outer.inner.leaf"));
+        assert!(
+            !paths.contains("Proto.outer.leaf"),
+            "grandchild must not be recorded as a direct child: {paths:?}"
+        );
+    }
+
+    #[test]
     fn collect_field_paths_array() {
         let mut buf = DissectBuffer::new();
         // Array element [0] is an Object containing "inner"
@@ -713,7 +749,7 @@ mod tests {
         let data: &[u8] = &[];
         let layer = dummy_layer(&buf);
         let mut seen = HashSet::new();
-        collect_nested_values(fields, "port", &mut seen, &buf, data, &layer);
+        collect_nested_values(fields, 0, "port", &mut seen, &buf, data, &layer);
         assert!(seen.contains("443"));
     }
 
@@ -731,7 +767,7 @@ mod tests {
         let data: &[u8] = &[];
         let layer = dummy_layer(&buf);
         let mut seen = HashSet::new();
-        collect_nested_values(fields, "outer.inner", &mut seen, &buf, data, &layer);
+        collect_nested_values(fields, 0, "outer.inner", &mut seen, &buf, data, &layer);
         assert!(seen.contains("deep_val"));
     }
 
@@ -750,7 +786,7 @@ mod tests {
         let data: &[u8] = &[];
         let layer = dummy_layer(&buf);
         let mut seen = HashSet::new();
-        collect_nested_values(fields, "items.val", &mut seen, &buf, data, &layer);
+        collect_nested_values(fields, 0, "items.val", &mut seen, &buf, data, &layer);
         assert!(seen.contains("a"));
         assert!(seen.contains("b"));
     }
@@ -922,6 +958,64 @@ mod tests {
         let (c, i, r) = empty_ctx();
         let paths = discover_field_paths("nodot", &c, &i, &r);
         assert!(paths.is_empty());
+    }
+
+    fn capture_from_test_pcap(n: usize) -> (tempfile::NamedTempFile, CaptureMap, Vec<PacketIndex>) {
+        use crate::session::loader;
+        use crate::session::loader::tests::build_pcap_for_test;
+        let pcap = build_pcap_for_test(n);
+        let mut tmp = tempfile::NamedTempFile::new().unwrap();
+        std::io::Write::write_all(&mut tmp, &pcap).unwrap();
+        let f = std::fs::File::open(tmp.path()).unwrap();
+        let capture = CaptureMap::new(&f).unwrap();
+        let indices = loader::build_index(capture.as_bytes()).unwrap();
+        (tmp, capture, indices)
+    }
+
+    #[test]
+    fn discover_field_paths_from_udp_packets() {
+        let (_tmp, capture, indices) = capture_from_test_pcap(3);
+        let registry = DissectorRegistry::default();
+        assert_eq!(indices.len(), 3);
+        let data = capture.packet_data(&indices[0]).unwrap();
+        let mut buf = DissectBuffer::new();
+        registry
+            .dissect_with_link_type(data, indices[0].link_type as u32, &mut buf)
+            .unwrap();
+        assert!(buf.layer_by_name("UDP").is_some());
+        let paths = discover_field_paths("UDP.", &capture, &indices, &registry);
+        assert!(
+            paths.is_empty(),
+            "UDP fixtures have only leaf fields, so nested paths stay empty: {paths:?}"
+        );
+    }
+
+    #[test]
+    fn complete_value_resolves_ipv4_protocol_name() {
+        let (_tmp, capture, indices) = capture_from_test_pcap(3);
+        let registry = DissectorRegistry::default();
+        let items = CompletionEngine::complete_value(
+            "IPv4",
+            "protocol_name",
+            "",
+            &capture,
+            &indices,
+            &registry,
+        );
+        let nested = CompletionEngine::complete_value(
+            "IPv4",
+            "missing_name",
+            "",
+            &capture,
+            &indices,
+            &registry,
+        );
+        assert!(nested.is_empty());
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert!(
+            labels.contains(&"UDP"),
+            "protocol_name completions must include the display name: {labels:?}"
+        );
     }
 
     // -- current_token with "or" keyword --

@@ -42,15 +42,13 @@ impl GreStatsCollector {
         let Some(gre) = packet.layer_by_name("GRE") else {
             return;
         };
-        let fields = packet.layer_fields(gre);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, gre, fields, "protocol_type_name", "protocol_type")
-        {
+        if let Some(name) = display_name(packet, gre, "protocol_type_name", "protocol_type") {
             *self.protocol_types.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(key) = field_u32(fields, "key") {
+        if let Some(key) = field_u32(packet, gre, "key") {
             *self.keys.entry(key).or_insert(0) += 1;
         }
     }

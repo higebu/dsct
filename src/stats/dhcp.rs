@@ -46,28 +46,23 @@ impl DhcpStatsCollector {
         let Some(dhcp) = packet.layer_by_name("DHCP") else {
             return;
         };
-        let fields = packet.layer_fields(dhcp);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(
-            packet,
-            dhcp,
-            fields,
-            "dhcp_message_type_name",
-            "dhcp_message_type",
-        ) {
+        if let Some(name) =
+            display_name(packet, dhcp, "dhcp_message_type_name", "dhcp_message_type")
+        {
             *self.message_types.entry(name).or_insert(0) += 1;
         }
 
         // hostname is stored as Bytes in DHCP options.
-        if let Some(hostname_field) = find_field(fields, "hostname") {
+        if let Some(hostname_field) = find_field(packet, dhcp, "hostname") {
             let name = field_value_to_string(&hostname_field.value);
             if !name.is_empty() {
                 *self.hostnames.entry(name).or_insert(0) += 1;
             }
         }
 
-        if let Some(requested_ip_field) = find_field(fields, "requested_ip")
+        if let Some(requested_ip_field) = find_field(packet, dhcp, "requested_ip")
             && let FieldValue::Ipv4Addr(b) = &requested_ip_field.value
         {
             let addr = Ipv4Addr::from(*b);
@@ -91,3 +86,41 @@ impl DhcpStatsCollector {
 }
 
 super::impl_protocol_stats_collector!(DhcpStatsCollector, "dhcp", DhcpStats);
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_helpers::pkt;
+    use super::*;
+    use packet_dissector_core::packet::DissectBuffer;
+    use packet_dissector_test_alloc::test_desc;
+
+    #[test]
+    fn dhcp_collects_message_type_hostname_and_requested_ip() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DHCP", None, &[], 0..32);
+        buf.push_field(
+            test_desc("dhcp_message_type", "Message Type"),
+            FieldValue::U8(3),
+            0..1,
+        );
+        buf.push_field(
+            test_desc("hostname", "Hostname"),
+            FieldValue::Str("client1"),
+            1..8,
+        );
+        buf.push_field(
+            test_desc("requested_ip", "Requested IP"),
+            FieldValue::Ipv4Addr([10, 0, 0, 9]),
+            8..12,
+        );
+        buf.end_layer();
+
+        let mut c = DhcpStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_packets, 1);
+        assert!(!stats.message_type_distribution.is_empty());
+        assert_eq!(stats.top_hostnames[0].name, "client1");
+        assert_eq!(stats.top_requested_ips[0].name, "10.0.0.9");
+    }
+}

@@ -126,12 +126,10 @@ impl DnsStatsCollector {
         let Some(dns) = packet.layer_by_name("DNS") else {
             return;
         };
-        let dns_fields = packet.layer_fields(dns);
-
-        let Some(qr) = field_u8(dns_fields, "qr") else {
+        let Some(qr) = field_u8(packet, dns, "qr") else {
             return;
         };
-        let Some(id) = field_u16(dns_fields, "id") else {
+        let Some(id) = field_u16(packet, dns, "id") else {
             return;
         };
 
@@ -151,32 +149,39 @@ impl DnsStatsCollector {
                 self.evict_stale(ts);
             }
 
-            if let Some(questions_field) = find_field(dns_fields, "questions")
+            if let Some(questions_field) = find_field(packet, dns, "questions")
                 && let FieldValue::Array(ref range) = questions_field.value
             {
-                for elem in packet.nested_fields(range) {
+                for elem in
+                    crate::field_iter::top_level_fields(packet.nested_fields(range), range.start)
+                {
                     if let FieldValue::Object(ref obj_range) = elem.value {
                         let fields = packet.nested_fields(obj_range);
-                        for f in fields {
-                            if f.name() == "name" {
-                                let name_str: Option<String> = match &f.value {
-                                    FieldValue::Str(s) => Some((*s).to_string()),
-                                    _ => format_field_to_string(
-                                        f,
-                                        packet.data(),
-                                        dns,
-                                        packet.buf().scratch(),
-                                    ),
-                                };
-                                if let Some(name) = name_str {
-                                    *self.query_names.entry(name).or_insert(0) += 1;
-                                }
+                        if let Some(f) = crate::field_iter::top_level_field_by_name(
+                            fields,
+                            obj_range.start,
+                            "name",
+                        ) {
+                            let name_str: Option<String> = match &f.value {
+                                FieldValue::Str(s) => Some((*s).to_string()),
+                                _ => format_field_to_string(
+                                    f,
+                                    packet.data(),
+                                    dns,
+                                    packet.buf().scratch(),
+                                ),
+                            };
+                            if let Some(name) = name_str {
+                                *self.query_names.entry(name).or_insert(0) += 1;
                             }
-                            if f.name() == "type"
-                                && let FieldValue::U16(qtype) = &f.value
-                            {
-                                *self.query_types.entry(*qtype).or_insert(0) += 1;
-                            }
+                        }
+                        if let Some(f) = crate::field_iter::top_level_field_by_name(
+                            fields,
+                            obj_range.start,
+                            "type",
+                        ) && let FieldValue::U16(qtype) = &f.value
+                        {
+                            *self.query_types.entry(*qtype).or_insert(0) += 1;
                         }
                     }
                 }
@@ -185,7 +190,7 @@ impl DnsStatsCollector {
             // Response
             self.total_responses += 1;
 
-            if let Some(f) = find_field(dns_fields, "rcode")
+            if let Some(f) = find_field(packet, dns, "rcode")
                 && let FieldValue::U8(rcode) = &f.value
             {
                 *self.rcodes.entry(*rcode).or_insert(0) += 1;
@@ -255,6 +260,64 @@ mod tests {
         );
         buf.end_layer();
         buf
+    }
+
+    #[test]
+    fn dns_query_name_from_non_str_value() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..20);
+        buf.push_field(test_desc("id", "Transaction ID"), FieldValue::U16(1), 0..2);
+        buf.push_field(test_desc("qr", "QR"), FieldValue::U8(0), 2..3);
+        let arr = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            12..14,
+        );
+        let obj = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 12..14);
+        buf.push_field(
+            test_desc("name", "Name"),
+            FieldValue::Bytes(b"example.com"),
+            12..12,
+        );
+        buf.push_field(test_desc("type", "Type"), FieldValue::U16(1), 12..14);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DnsStatsCollector::new();
+        c.process_packet(&pkt(&buf), Some(1.0));
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_queries, 1);
+        assert!(!stats.query_type_distribution.is_empty());
+    }
+
+    #[test]
+    fn dns_query_skips_non_u16_type() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..20);
+        buf.push_field(test_desc("id", "Transaction ID"), FieldValue::U16(1), 0..2);
+        buf.push_field(test_desc("qr", "QR"), FieldValue::U8(0), 2..3);
+        let arr = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            12..14,
+        );
+        let obj = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 12..14);
+        buf.push_field(
+            test_desc("name", "Name"),
+            FieldValue::Str("example.com"),
+            12..12,
+        );
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(1), 12..14);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DnsStatsCollector::new();
+        c.process_packet(&pkt(&buf), Some(1.0));
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_queries, 1);
+        assert!(stats.query_type_distribution.is_empty());
     }
 
     #[test]

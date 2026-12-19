@@ -59,41 +59,47 @@ impl Gtpv2cStatsCollector {
         let Some(gtp) = packet.layer_by_name("GTPv2-C") else {
             return;
         };
-        let fields = packet.layer_fields(gtp);
         self.total_messages += 1;
 
-        let msg_type_name = display_name(packet, gtp, fields, "message_type_name", "message_type");
+        let msg_type_name = display_name(packet, gtp, "message_type_name", "message_type");
 
         if let Some(ref name) = msg_type_name {
             *self.message_types.entry(name.clone()).or_insert(0) += 1;
         }
 
         // TEID is a top-level field.
-        if let Some(teid) = field_u32(fields, "teid") {
+        if let Some(teid) = field_u32(packet, gtp, "teid") {
             self.teids.insert(teid);
         }
 
         // Extract IE-level statistics.
-        let Some(ies_field) = find_field(fields, "ies") else {
+        let Some(ies_field) = find_field(packet, gtp, "ies") else {
             return;
         };
         let FieldValue::Array(ref ies_range) = ies_field.value else {
             return;
         };
-        for elem in packet.nested_fields(ies_range) {
+        for elem in
+            crate::field_iter::top_level_fields(packet.nested_fields(ies_range), ies_range.start)
+        {
             let FieldValue::Object(ref obj_range) = elem.value else {
                 continue;
             };
             let ie_fields = packet.nested_fields(obj_range);
-            let ie_type = ie_fields.iter().find_map(|f| match (&f.value, f.name()) {
-                (FieldValue::U32(v), "type") => Some(*v),
-                _ => None,
-            });
+            let ie_type =
+                crate::field_iter::top_level_field_by_name(ie_fields, obj_range.start, "type")
+                    .and_then(|f| match f.value {
+                        FieldValue::U32(v) => Some(v),
+                        _ => None,
+                    });
             match ie_type {
                 // IMSI — value is Scratch (BCD-decoded string).
                 Some(IE_IMSI) => {
-                    if let Some(f) = ie_fields.iter().find(|f| f.name() == "value")
-                        && let FieldValue::Scratch(r) = &f.value
+                    if let Some(f) = crate::field_iter::top_level_field_by_name(
+                        ie_fields,
+                        obj_range.start,
+                        "value",
+                    ) && let FieldValue::Scratch(r) = &f.value
                     {
                         let bytes = packet.resolve_scratch(r);
                         if let Ok(imsi) = std::str::from_utf8(bytes) {
@@ -104,19 +110,26 @@ impl Gtpv2cStatsCollector {
                 // Cause — value is Object { cause_value: U8 }.
                 // Keyed by message type name for per-message-type breakdown.
                 Some(IE_CAUSE) => {
-                    if let Some(val_f) = ie_fields.iter().find(|f| f.name() == "value")
-                        && let FieldValue::Object(ref val_range) = val_f.value
+                    if let Some(val_f) = crate::field_iter::top_level_field_by_name(
+                        ie_fields,
+                        obj_range.start,
+                        "value",
+                    ) && let FieldValue::Object(ref val_range) = val_f.value
                     {
-                        let cause_name = packet
-                            .resolve_nested_display_name(val_range, "cause_value_name")
-                            .map(|s| s.to_owned())
-                            .or_else(|| {
-                                let inner = packet.nested_fields(val_range);
-                                inner
-                                    .iter()
-                                    .find(|f| f.name() == "cause_value")
-                                    .map(|f| field_value_to_string(&f.value))
-                            });
+                        let cause_name = crate::field_iter::nested_display_name(
+                            packet.buf(),
+                            val_range,
+                            "cause_value_name",
+                        )
+                        .map(|s| s.to_owned())
+                        .or_else(|| {
+                            crate::field_iter::top_level_field_by_name(
+                                packet.nested_fields(val_range),
+                                val_range.start,
+                                "cause_value",
+                            )
+                            .map(|f| field_value_to_string(&f.value))
+                        });
                         if let Some(cause) = cause_name {
                             let msg_key = msg_type_name
                                 .clone()
@@ -128,30 +141,35 @@ impl Gtpv2cStatsCollector {
                 }
                 // Serving Network — value is Object { mcc: Scratch, mnc: Scratch }.
                 Some(IE_SERVING_NETWORK) => {
-                    if let Some(val_f) = ie_fields.iter().find(|f| f.name() == "value")
-                        && let FieldValue::Object(ref val_range) = val_f.value
+                    if let Some(val_f) = crate::field_iter::top_level_field_by_name(
+                        ie_fields,
+                        obj_range.start,
+                        "value",
+                    ) && let FieldValue::Object(ref val_range) = val_f.value
                     {
                         let inner = packet.nested_fields(val_range);
-                        let mcc =
-                            inner
-                                .iter()
-                                .find(|f| f.name() == "mcc")
-                                .and_then(|f| match &f.value {
-                                    FieldValue::Scratch(r) => {
-                                        std::str::from_utf8(packet.resolve_scratch(r)).ok()
-                                    }
-                                    _ => None,
-                                });
-                        let mnc =
-                            inner
-                                .iter()
-                                .find(|f| f.name() == "mnc")
-                                .and_then(|f| match &f.value {
-                                    FieldValue::Scratch(r) => {
-                                        std::str::from_utf8(packet.resolve_scratch(r)).ok()
-                                    }
-                                    _ => None,
-                                });
+                        let mcc = crate::field_iter::top_level_field_by_name(
+                            inner,
+                            val_range.start,
+                            "mcc",
+                        )
+                        .and_then(|f| match &f.value {
+                            FieldValue::Scratch(r) => {
+                                std::str::from_utf8(packet.resolve_scratch(r)).ok()
+                            }
+                            _ => None,
+                        });
+                        let mnc = crate::field_iter::top_level_field_by_name(
+                            inner,
+                            val_range.start,
+                            "mnc",
+                        )
+                        .and_then(|f| match &f.value {
+                            FieldValue::Scratch(r) => {
+                                std::str::from_utf8(packet.resolve_scratch(r)).ok()
+                            }
+                            _ => None,
+                        });
                         if let (Some(mcc), Some(mnc)) = (mcc, mnc) {
                             let plmn = format!("{mcc}-{mnc}");
                             *self.plmns.entry(plmn).or_insert(0) += 1;
@@ -402,5 +420,86 @@ mod tests {
         assert_eq!(stats.plmn_distribution[0].count, 2);
         assert_eq!(stats.plmn_distribution[1].name, "310-260");
         assert_eq!(stats.plmn_distribution[1].count, 1);
+    }
+
+    #[test]
+    fn gtpv2c_uses_cause_value_display_name() {
+        fn cause_display(
+            _: &FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("Request accepted")
+        }
+        let cause_desc = Box::leak(Box::new(packet_dissector_core::field::FieldDescriptor {
+            name: "cause_value",
+            display_name: "Cause Value",
+            field_type: packet_dissector_core::field::FieldType::U8,
+            optional: false,
+            children: None,
+            display_fn: Some(cause_display),
+            format_fn: None,
+        }));
+
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("GTPv2-C", None, &[], 0..40);
+        buf.push_field(
+            test_desc("message_type", "Message Type"),
+            FieldValue::U32(33),
+            0..1,
+        );
+        let arr = buf.begin_container(test_desc("ies", "IEs"), FieldValue::Array(0..0), 8..40);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 8..20);
+        buf.push_field(test_desc("type", "Type"), FieldValue::U32(IE_CAUSE), 8..9);
+        let val_obj =
+            buf.begin_container(test_desc("value", "Value"), FieldValue::Object(0..0), 9..20);
+        buf.push_field(cause_desc, FieldValue::U8(16), 9..10);
+        buf.end_container(val_obj);
+        buf.end_container(ie_obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = Gtpv2cStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        let causes = &stats.cause_per_message_type["33"];
+        assert_eq!(causes[0].name, "Request accepted");
+    }
+
+    #[test]
+    fn gtpv2c_skips_ies_with_unexpected_field_types() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("GTPv2-C", None, &[], 0..40);
+        buf.push_field(
+            test_desc("message_type", "Message Type"),
+            FieldValue::U32(32),
+            0..1,
+        );
+        let arr = buf.begin_container(test_desc("ies", "IEs"), FieldValue::Array(0..0), 8..40);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 8..20);
+        buf.push_field(test_desc("type", "Type"), FieldValue::U8(1), 8..9);
+        buf.end_container(ie_obj);
+        let ie_obj = buf.begin_container(test_desc("ie", "IE"), FieldValue::Object(0..0), 20..40);
+        buf.push_field(
+            test_desc("type", "Type"),
+            FieldValue::U32(IE_SERVING_NETWORK),
+            20..21,
+        );
+        let val_obj = buf.begin_container(
+            test_desc("value", "Value"),
+            FieldValue::Object(0..0),
+            21..40,
+        );
+        buf.push_field(test_desc("mcc", "MCC"), FieldValue::U16(440), 21..23);
+        buf.push_field(test_desc("mnc", "MNC"), FieldValue::U16(10), 23..25);
+        buf.end_container(val_obj);
+        buf.end_container(ie_obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = Gtpv2cStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_messages, 1);
+        assert!(stats.plmn_distribution.is_empty());
     }
 }

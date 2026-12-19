@@ -45,9 +45,7 @@ impl TcpStreamCollector {
         let Some(tcp) = packet.layer_by_name("TCP") else {
             return;
         };
-        let tcp_fields = packet.layer_fields(tcp);
-
-        let Some(stream_id) = field_u32(tcp_fields, "stream_id") else {
+        let Some(stream_id) = field_u32(packet, tcp, "stream_id") else {
             return;
         };
 
@@ -77,17 +75,17 @@ impl TcpStreamCollector {
                     accum.dst = dst;
                 }
                 if accum.src_port == 0 {
-                    if let Some(port) = field_u16(tcp_fields, "src_port") {
+                    if let Some(port) = field_u16(packet, tcp, "src_port") {
                         accum.src_port = port;
                     }
-                    if let Some(port) = field_u16(tcp_fields, "dst_port") {
+                    if let Some(port) = field_u16(packet, tcp, "dst_port") {
                         accum.dst_port = port;
                     }
                 }
             }
             std::collections::hash_map::Entry::Vacant(e) => {
-                let src_port = field_u16(tcp_fields, "src_port").unwrap_or(0);
-                let dst_port = field_u16(tcp_fields, "dst_port").unwrap_or(0);
+                let src_port = field_u16(packet, tcp, "src_port").unwrap_or(0);
+                let dst_port = field_u16(packet, tcp, "dst_port").unwrap_or(0);
                 let (src, dst) = extract_ip_pair(packet)
                     .unwrap_or_else(|| ("unknown".to_string(), "unknown".to_string()));
                 e.insert(StreamAccum {

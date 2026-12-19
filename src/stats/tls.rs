@@ -45,29 +45,31 @@ impl TlsStatsCollector {
         let Some(tls) = packet.layer_by_name("TLS") else {
             return;
         };
-        let fields = packet.layer_fields(tls);
         self.total_records += 1;
 
-        if let Some(name) = display_name(packet, tls, fields, "content_type_name", "content_type") {
+        if let Some(name) = display_name(packet, tls, "content_type_name", "content_type") {
             *self.content_types.entry(name).or_insert(0) += 1;
         }
-        if let Some(name) = display_name(packet, tls, fields, "version_name", "version") {
+        if let Some(name) = display_name(packet, tls, "version_name", "version") {
             *self.versions.entry(name).or_insert(0) += 1;
         }
 
         // Extract SNI from extensions array.
-        if let Some(ext_field) = find_field(fields, "extensions")
+        if let Some(ext_field) = find_field(packet, tls, "extensions")
             && let FieldValue::Array(ref range) = ext_field.value
         {
-            for elem in packet.nested_fields(range) {
-                if let FieldValue::Object(ref obj_range) = elem.value {
-                    let ext_fields = packet.nested_fields(obj_range);
-                    for f in ext_fields {
-                        if f.name() == "server_name" {
-                            let name = field_value_to_string(&f.value);
-                            *self.server_names.entry(name).or_insert(0) += 1;
-                        }
-                    }
+            for elem in
+                crate::field_iter::top_level_fields(packet.nested_fields(range), range.start)
+            {
+                if let FieldValue::Object(ref obj_range) = elem.value
+                    && let Some(f) = crate::field_iter::top_level_field_by_name(
+                        packet.nested_fields(obj_range),
+                        obj_range.start,
+                        "server_name",
+                    )
+                {
+                    let name = field_value_to_string(&f.value);
+                    *self.server_names.entry(name).or_insert(0) += 1;
                 }
             }
         }

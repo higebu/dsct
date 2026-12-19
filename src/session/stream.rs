@@ -163,7 +163,7 @@ impl Session {
             let matches = match &progress.stream_key {
                 StreamKey::TcpStreamId(target_id) => {
                     buf.layer_by_name("TCP").is_some_and(|tcp| {
-                        buf.field_by_name(tcp, "stream_id").is_some_and(|f| {
+                        crate::field_iter::layer_field_by_name(buf, tcp, "stream_id").is_some_and(|f| {
                             matches!(f.value, packet_dissector_core::field::FieldValue::U32(id) if id == *target_id)
                         })
                     })
@@ -241,12 +241,10 @@ impl Session {
 fn extract_ip_addrs(buf: &DissectBuffer<'_>) -> (String, String) {
     for name in ["IPv4", "IPv6"] {
         if let Some(layer) = buf.layer_by_name(name) {
-            let src = buf
-                .field_by_name(layer, "src")
+            let src = crate::field_iter::layer_field_by_name(buf, layer, "src")
                 .map(|f| loader::format_addr_value(&f.value))
                 .unwrap_or_default();
-            let dst = buf
-                .field_by_name(layer, "dst")
+            let dst = crate::field_iter::layer_field_by_name(buf, layer, "dst")
                 .map(|f| loader::format_addr_value(&f.value))
                 .unwrap_or_default();
             return (src, dst);

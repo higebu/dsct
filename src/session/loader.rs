@@ -234,10 +234,10 @@ pub fn format_delta_timestamp(index: &PacketIndex, prev: &PacketIndex) -> String
 fn extract_addresses(buf: &DissectBuffer<'_>) -> (String, String) {
     let extract_pair = |layer: &Layer| {
         (
-            buf.field_by_name(layer, "src")
+            crate::field_iter::layer_field_by_name(buf, layer, "src")
                 .map(|f| format_addr(&f.value))
                 .unwrap_or_default(),
-            buf.field_by_name(layer, "dst")
+            crate::field_iter::layer_field_by_name(buf, layer, "dst")
                 .map(|f| format_addr(&f.value))
                 .unwrap_or_default(),
         )
@@ -255,7 +255,7 @@ fn extract_addresses(buf: &DissectBuffer<'_>) -> (String, String) {
 }
 
 fn extract_u16_from_buf(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u16> {
-    buf.field_by_name(layer, name).and_then(|f| match &f.value {
+    crate::field_iter::layer_field_by_name(buf, layer, name).and_then(|f| match &f.value {
         FieldValue::U16(v) => Some(*v),
         _ => None,
     })
@@ -276,25 +276,27 @@ pub fn format_addr_value(value: &FieldValue<'_>) -> String {
 ///
 /// IE structure: `{ type_name: "Cause", value: Object({ cause_value_name: "..." }) }`
 fn extract_gtpv2c_cause(buf: &DissectBuffer<'_>, layer: &Layer) -> Option<&'static str> {
-    let ies_field = buf.field_by_name(layer, "ies")?;
+    let ies_field = crate::field_iter::layer_field_by_name(buf, layer, "ies")?;
     let ies_range = match &ies_field.value {
         FieldValue::Array(r) => r,
         _ => return None,
     };
-    for elem in buf.nested_fields(ies_range) {
+    for elem in crate::field_iter::container_fields(buf, ies_range) {
         if let FieldValue::Object(ie_range) = &elem.value {
             let ie_fields = buf.nested_fields(ie_range);
             // Check if this IE's "type_name" field is "Cause".
-            let is_cause = ie_fields.iter().any(|f| {
-                f.name() == "type_name" && matches!(&f.value, FieldValue::Str(s) if *s == "Cause")
-            });
+            let is_cause =
+                crate::field_iter::top_level_fields(ie_fields, ie_range.start).any(|f| {
+                    f.name() == "type_name"
+                        && matches!(&f.value, FieldValue::Str(s) if *s == "Cause")
+                });
             if is_cause {
-                for f in ie_fields {
+                for f in crate::field_iter::top_level_fields(ie_fields, ie_range.start) {
                     if f.name() == "value"
                         && let FieldValue::Object(inner_range) = &f.value
                     {
                         let inner = buf.nested_fields(inner_range);
-                        for vf in inner {
+                        for vf in crate::field_iter::top_level_fields(inner, inner_range.start) {
                             if vf.name() == "cause_value"
                                 && let Some(df) = vf.descriptor.display_fn
                             {
@@ -318,17 +320,15 @@ fn extract_gtpv2c_cause(buf: &DissectBuffer<'_>, layer: &Layer) -> Option<&'stat
 /// Experimental-Result-Code (297) AVPs. Resolve it the same way the JSON
 /// serializer does.
 fn extract_diameter_result_code<'a>(buf: &'a DissectBuffer<'_>, layer: &Layer) -> Option<&'a str> {
-    let avps_field = buf.field_by_name(layer, "avps")?;
+    let avps_field = crate::field_iter::layer_field_by_name(buf, layer, "avps")?;
     let avps_range = match &avps_field.value {
         FieldValue::Array(r) => r,
         _ => return None,
     };
-    for elem in buf.nested_fields(avps_range) {
+    for elem in crate::field_iter::container_fields(buf, avps_range) {
         if let FieldValue::Object(obj_range) = &elem.value {
             let fields = buf.nested_fields(obj_range);
-            let name = fields
-                .iter()
-                .find(|f| f.name() == "value")
+            let name = crate::field_iter::container_field_by_name(buf, obj_range, "value")
                 .and_then(|f| f.descriptor.display_fn.map(|df| df(&f.value, fields)))
                 .flatten();
             if name.is_some() {
@@ -345,26 +345,22 @@ fn extract_http_header<'a>(
     layer: &Layer,
     header_name: &str,
 ) -> Option<&'a str> {
-    let headers_field = buf.field_by_name(layer, "headers")?;
+    let headers_field = crate::field_iter::layer_field_by_name(buf, layer, "headers")?;
     let headers_range = match &headers_field.value {
         FieldValue::Array(r) => r,
         _ => return None,
     };
-    for elem in buf.nested_fields(headers_range) {
+    for elem in crate::field_iter::container_fields(buf, headers_range) {
         if let FieldValue::Object(obj_range) = &elem.value {
-            let fields = buf.nested_fields(obj_range);
-            let name_match = fields.iter().any(|f| {
-                f.name() == "name"
-                    && matches!(&f.value, FieldValue::Str(s) if s.eq_ignore_ascii_case(header_name))
-            });
-            if name_match {
-                for f in fields {
-                    if f.name() == "value"
-                        && let FieldValue::Str(s) = &f.value
-                    {
-                        return Some(*s);
-                    }
-                }
+            let name_match = crate::field_iter::container_field_by_name(buf, obj_range, "name")
+                .is_some_and(|f| {
+                    matches!(&f.value, FieldValue::Str(s) if s.eq_ignore_ascii_case(header_name))
+                });
+            if name_match
+                && let Some(f) = crate::field_iter::container_field_by_name(buf, obj_range, "value")
+                && let FieldValue::Str(s) = &f.value
+            {
+                return Some(*s);
             }
         }
     }
@@ -383,18 +379,15 @@ fn format_addr(value: &FieldValue<'_>) -> String {
 
 /// Display name of the first message in a TLS record's `handshake_messages`.
 fn first_tls_handshake_type_name(buf: &DissectBuffer<'_>, layer: &Layer) -> Option<&'static str> {
-    let messages = buf.field_by_name(layer, "handshake_messages")?;
+    let messages = crate::field_iter::layer_field_by_name(buf, layer, "handshake_messages")?;
     let FieldValue::Array(ref range) = messages.value else {
         return None;
     };
-    let first = buf
-        .nested_fields(range)
-        .iter()
-        .find_map(|f| match f.value {
-            FieldValue::Object(ref object) => Some(object.clone()),
-            _ => None,
-        })?;
-    buf.resolve_nested_display_name(&first, "type_name")
+    let first = crate::field_iter::container_fields(buf, range).find_map(|f| match f.value {
+        FieldValue::Object(ref object) => Some(object.clone()),
+        _ => None,
+    })?;
+    crate::field_iter::nested_display_name(buf, &first, "type_name")
 }
 
 /// Extract a one-line info string from the packet.
@@ -408,53 +401,48 @@ fn first_tls_handshake_type_name(buf: &DissectBuffer<'_>, layer: &Layer) -> Opti
 fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
     // --- DNS: query/response + query name ---
     if let Some(layer) = buf.layer_by_name("DNS")
-        && let Some(qr) = buf.field_by_name(layer, "qr")
+        && let Some(qr) = crate::field_iter::layer_field_by_name(buf, layer, "qr")
     {
         let direction = match &qr.value {
             FieldValue::U8(0) => "Query",
             FieldValue::U8(1) => "Response",
             _ => "",
         };
-        if let Some(q_field) = buf.field_by_name(layer, "questions")
+        if let Some(q_field) = crate::field_iter::layer_field_by_name(buf, layer, "questions")
             && let FieldValue::Array(q_range) = &q_field.value
+            && let Some(first) = crate::field_iter::container_fields(buf, q_range).next()
+            && let FieldValue::Object(obj_range) = &first.value
         {
-            let q_children = buf.nested_fields(q_range);
-            if let Some(first) = q_children.first()
-                && let FieldValue::Object(obj_range) = &first.value
-            {
-                let fields = buf.nested_fields(obj_range);
-                let name_field = fields.iter().find(|f| f.name() == "name");
-                let name: Option<String> = name_field.and_then(|f| match &f.value {
-                    FieldValue::Str(s) => Some((*s).to_string()),
-                    _ => format_field_to_string(f, data, layer, buf.scratch()),
-                });
-                let name = name.as_deref().unwrap_or("?");
-                return format!("{direction} {name}");
-            }
+            let name_field = crate::field_iter::container_field_by_name(buf, obj_range, "name");
+            let name: Option<String> = name_field.and_then(|f| match &f.value {
+                FieldValue::Str(s) => Some((*s).to_string()),
+                _ => format_field_to_string(f, data, layer, buf.scratch()),
+            });
+            let name = name.as_deref().unwrap_or("?");
+            return format!("{direction} {name}");
         }
         return direction.to_string();
     }
 
     // --- HTTP: request → "GET /path", response → "200 OK (text/html)" ---
     if let Some(layer) = buf.layer_by_name("HTTP") {
-        let method = buf
-            .field_by_name(layer, "method")
-            .and_then(|f| match &f.value {
+        let method = crate::field_iter::layer_field_by_name(buf, layer, "method").and_then(|f| {
+            match &f.value {
                 FieldValue::Str(s) => Some(*s),
                 _ => None,
-            });
-        let uri = buf
-            .field_by_name(layer, "uri")
-            .and_then(|f| match &f.value {
-                FieldValue::Str(s) => Some(*s),
-                _ => None,
-            });
+            }
+        });
+        let uri = crate::field_iter::layer_field_by_name(buf, layer, "uri").and_then(|f| match &f
+            .value
+        {
+            FieldValue::Str(s) => Some(*s),
+            _ => None,
+        });
         if let (Some(m), Some(u)) = (method, uri) {
             return format!("{m} {u}");
         }
         if let Some(code) = extract_u16_from_buf(buf, layer, "status_code") {
-            let reason = buf
-                .field_by_name(layer, "reason_phrase")
+            let reason = crate::field_iter::layer_field_by_name(buf, layer, "reason_phrase")
                 .and_then(|f| match &f.value {
                     FieldValue::Str(s) => Some(*s),
                     _ => None,
@@ -480,7 +468,7 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
     {
         let sp = extract_u16_from_buf(buf, layer, "src_port").unwrap_or(0);
         let dp = extract_u16_from_buf(buf, layer, "dst_port").unwrap_or(0);
-        let flags_name = buf.resolve_display_name(layer, "flags_name");
+        let flags_name = crate::field_iter::layer_display_name(buf, layer, "flags_name");
         return match flags_name {
             Some(f) => format!("{sp} \u{2192} {dp} [{f}]"),
             None => format!("{sp} \u{2192} {dp}"),
@@ -502,23 +490,19 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
     {
         let sp = extract_u16_from_buf(buf, layer, "src_port").unwrap_or(0);
         let dp = extract_u16_from_buf(buf, layer, "dst_port").unwrap_or(0);
-        if let Some(chunks_field) = buf.field_by_name(layer, "chunks")
+        if let Some(chunks_field) = crate::field_iter::layer_field_by_name(buf, layer, "chunks")
             && let FieldValue::Array(chunks_range) = &chunks_field.value
         {
-            let names: Vec<&str> = buf
-                .nested_fields(chunks_range)
-                .iter()
+            let names: Vec<&str> = crate::field_iter::container_fields(buf, chunks_range)
                 .filter_map(|elem| {
                     if let FieldValue::Object(obj_range) = &elem.value {
                         let fields = buf.nested_fields(obj_range);
-                        fields.iter().find_map(|f| {
-                            if f.name() == "type" {
+                        crate::field_iter::container_field_by_name(buf, obj_range, "type").and_then(
+                            |f| {
                                 let display_fn = f.descriptor.display_fn?;
                                 display_fn(&f.value, fields)
-                            } else {
-                                None
-                            }
-                        })
+                            },
+                        )
                     } else {
                         None
                     }
@@ -533,7 +517,7 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
 
     // --- GTPv2-C: message type name (+ Cause for responses) ---
     if let Some(layer) = buf.layer_by_name("GTPv2-C")
-        && let Some(msg) = buf.resolve_display_name(layer, "message_type_name")
+        && let Some(msg) = crate::field_iter::layer_display_name(buf, layer, "message_type_name")
     {
         if msg.contains("Response")
             && let Some(cause) = extract_gtpv2c_cause(buf, layer)
@@ -545,10 +529,9 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
 
     // --- Diameter: command name (+ Result-Code for answers) ---
     if let Some(layer) = buf.layer_by_name("Diameter")
-        && let Some(cmd) = buf.resolve_display_name(layer, "command_code_name")
+        && let Some(cmd) = crate::field_iter::layer_display_name(buf, layer, "command_code_name")
     {
-        let is_request = buf
-            .field_by_name(layer, "is_request")
+        let is_request = crate::field_iter::layer_field_by_name(buf, layer, "is_request")
             .is_some_and(|f| matches!(f.value, FieldValue::U8(1)));
         if !is_request && let Some(rc) = extract_diameter_result_code(buf, layer) {
             return format!("{cmd} ({rc})");
@@ -558,7 +541,7 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
 
     // --- TLS: content type name (+ first handshake message type if applicable) ---
     if let Some(layer) = buf.layer_by_name("TLS") {
-        let ct = buf.resolve_display_name(layer, "content_type_name");
+        let ct = crate::field_iter::layer_display_name(buf, layer, "content_type_name");
         let ht = first_tls_handshake_type_name(buf, layer);
         match (ct, ht) {
             (Some(ct), Some(ht)) => return format!("{ct}, {ht}"),
@@ -570,18 +553,18 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
     // --- Generic: display names from topmost layer via display_fn ---
     if let Some(layer) = buf.layers().last() {
         let fields = buf.layer_fields(layer);
-        let name_values: Vec<&str> = fields
-            .iter()
-            .filter_map(|f| {
-                let display_fn = f.descriptor.display_fn?;
-                let value = display_fn(&f.value, fields)?;
-                if value.is_empty() || value == "Unknown" {
-                    None
-                } else {
-                    Some(value)
-                }
-            })
-            .collect();
+        let name_values: Vec<&str> =
+            crate::field_iter::top_level_fields(fields, layer.field_range.start)
+                .filter_map(|f| {
+                    let display_fn = f.descriptor.display_fn?;
+                    let value = display_fn(&f.value, fields)?;
+                    if value.is_empty() || value == "Unknown" {
+                        None
+                    } else {
+                        Some(value)
+                    }
+                })
+                .collect();
         if !name_values.is_empty() {
             return name_values.join(" ");
         }
@@ -589,20 +572,19 @@ fn extract_info(buf: &DissectBuffer<'_>, data: &[u8]) -> String {
 
     // --- Fallback: first few fields of topmost layer ---
     if let Some(layer) = buf.layers().last() {
-        let parts: Vec<String> = buf
-            .layer_fields(layer)
-            .iter()
-            .filter(|f| f.descriptor.display_fn.is_none())
-            .take(3)
-            .filter_map(|f| {
-                let v = format_field_short(&f.value);
-                if v.is_empty() {
-                    None
-                } else {
-                    Some(format!("{}={}", f.name(), v))
-                }
-            })
-            .collect();
+        let parts: Vec<String> =
+            crate::field_iter::top_level_fields(buf.layer_fields(layer), layer.field_range.start)
+                .filter(|f| f.descriptor.display_fn.is_none())
+                .take(3)
+                .filter_map(|f| {
+                    let v = format_field_short(&f.value);
+                    if v.is_empty() {
+                        None
+                    } else {
+                        Some(format!("{}={}", f.name(), v))
+                    }
+                })
+                .collect();
         if !parts.is_empty() {
             return parts.join(" ");
         }
@@ -826,6 +808,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn extract_info_dns_query_name_from_bytes() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("DNS", None, &[], 0..0);
+        push_field(&mut buf, "qr", FieldValue::U8(0));
+        let q_idx = buf.begin_container(
+            test_desc("questions", "Questions"),
+            FieldValue::Array(0..0),
+            0..0,
+        );
+        let obj_idx = buf.begin_container(test_desc("q", "Q"), FieldValue::Object(0..0), 0..0);
+        push_field(&mut buf, "name", FieldValue::Bytes(b"example.com"));
+        buf.end_container(obj_idx);
+        buf.end_container(q_idx);
+        buf.end_layer();
+        let info = extract_info(&buf, b"example.com");
+        assert!(info.starts_with("Query "), "{info}");
+    }
+
+    #[test]
     fn extract_info_dns_query() {
         // Build: DNS layer with qr=0, questions=[{name: "example.com"}]
         let name_data: &str = "example.com";
@@ -852,6 +853,54 @@ pub(crate) mod tests {
         push_field(&mut buf, "qr", FieldValue::U8(1));
         buf.end_layer();
         assert_eq!(extract_info(&buf, &[]), "Response");
+    }
+
+    #[test]
+    fn extract_info_http_request_non_str_uri_falls_through() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("HTTP", None, &[], 0..0);
+        push_field(&mut buf, "method", FieldValue::Str("GET"));
+        push_field(&mut buf, "uri", FieldValue::U16(1));
+        buf.end_layer();
+        let info = extract_info(&buf, &[]);
+        assert_ne!(info, "GET 1");
+    }
+
+    #[test]
+    fn extract_info_tls_handshake_skips_non_object_messages() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("TLS", None, &[], 0..0);
+        let arr = buf.begin_container(
+            test_desc("handshake_messages", "Handshake Messages"),
+            FieldValue::Array(0..0),
+            0..0,
+        );
+        buf.push_field(test_desc("skip", "Skip"), FieldValue::U8(1), 0..1);
+        let obj = buf.begin_container(
+            test_desc("handshake", "Handshake"),
+            FieldValue::Object(0..0),
+            0..0,
+        );
+        push_field_with_display(&mut buf, "type", FieldValue::U8(1), |_, _| {
+            Some("Client Hello")
+        });
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+        assert_eq!(
+            first_tls_handshake_type_name(&buf, buf.layer_by_name("TLS").unwrap()),
+            Some("Client Hello")
+        );
+    }
+
+    #[test]
+    fn extract_info_fallback_skips_empty_short_fields() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("CUSTOM", None, &[], 0..0);
+        push_field(&mut buf, "raw", FieldValue::Bytes(&[0xff]));
+        push_field(&mut buf, "code", FieldValue::U8(7));
+        buf.end_layer();
+        assert_eq!(extract_info(&buf, &[]), "code=7");
     }
 
     #[test]
