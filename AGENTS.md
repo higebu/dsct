@@ -30,11 +30,12 @@ CI is defined in `.github/workflows/ci.yml`. Run the same checks locally before
 committing:
 
 ```bash
-cargo test --all-targets
+cargo test --all-targets --all-features
+cargo check --all-targets
 cargo fmt -- --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --all-features -- -D warnings
 cargo clippy --all-targets --features session -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 taplo fmt --check
 ```
 
