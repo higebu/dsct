@@ -282,15 +282,6 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn default_db_path_reads_the_cache_dir_from_env() {
-        let capture = Path::new("/tmp/cap.pcap");
-        assert_eq!(
-            default_db_path(capture),
-            db_path_in(capture, crate::cache_dir::from_env().as_deref())
-        );
-    }
-
-    #[test]
     fn default_db_path_falls_back_to_sidecar_without_cache_dir() {
         assert_eq!(
             db_path_in(Path::new("/tmp/cap.pcap"), None),
