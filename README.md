@@ -52,10 +52,10 @@ templates, or IP fragment reassembly — is taken from a background pass that
 dissects the capture once in capture order.  Until that pass reaches such a
 packet, its row and detail show `Dissecting packets in capture order...`.
 The pass keeps those results in a temporary file under
-`$XDG_CACHE_HOME/dsct` (or `~/.cache/dsct`, falling back to the system temp
-directory) that is removed on exit: about 200 bytes for a plain TCP
-segment, plus the reassembled data for a packet that completes a
-reassembly.  In memory it keeps 8 bytes per packet.  If the pass fails
+`$DSCT_CACHE_DIR`, else `$XDG_CACHE_HOME/dsct`, else `~/.cache/dsct`,
+falling back to the system temp directory. The file is removed on exit:
+about 200 bytes for a plain TCP segment, plus the reassembled data for a
+packet that completes a reassembly.  In memory it keeps 8 bytes per packet.  If the pass fails
 (for example, the disk is full), the TUI reports it and dissects the
 remaining packets on demand.  Follow Stream scans the capture in order
 with a fresh registry, so it finds the stream ID shown in the detail pane;
@@ -361,7 +361,7 @@ Resource limits can be tuned via environment variables:
 | `DSCT_MCP_WRITE_BUFFER_SIZE` | 65536 | Stdout write buffer size in bytes |
 | `DSCT_MCP_MAX_FILE_SIZE` | 10737418240 | Maximum capture file size in bytes |
 | `DSCT_THREADS` | physical CPU count | Worker threads for `dsct read --filter` (see `--threads`) |
-| `DSCT_CACHE_DIR` | `$XDG_CACHE_HOME/dsct`, else `$HOME/.cache/dsct` | Directory for `dsct sql`/`dsct index` database files (see [SQL queries](#sql-queries)) |
+| `DSCT_CACHE_DIR` | `$XDG_CACHE_HOME/dsct`, else `$HOME/.cache/dsct` | Directory for `dsct sql`/`dsct index` database files and the TUI ordered-pass spill file. An empty value is treated as unset. |
 
 ## Output
 
@@ -399,7 +399,8 @@ tcpdump -w - -c 1000 | dsct sql - --db /tmp/live.sqlite "SELECT * FROM conversat
 ```
 
 - The index lives in `$DSCT_CACHE_DIR`, else `$XDG_CACHE_HOME/dsct`, else
-  `$HOME/.cache/dsct`, as `<name>-<hash of the capture path>.dsct.sqlite`;
+  `$HOME/.cache/dsct`, as `<name>-<hash of the capture path>.dsct.sqlite`.
+  An empty `DSCT_CACHE_DIR` or `XDG_CACHE_HOME` is treated as unset;
   override with `--db PATH`. Reading from stdin requires `--db` and always
   rebuilds.
 - `--schema` prints the table and view definitions; `--tables tcp,udp` narrows

@@ -28,11 +28,12 @@ mod widgets;
 
 use std::path::PathBuf;
 
+use crate::cache_dir;
 use crate::error::{DsctError, Result};
 use crate::session::live::StdinCopier;
 use crate::session::ordered_pass::OrderedPass;
 use crate::session::state::CaptureMap;
-use crate::session::{Session, cache_dir, new_registry};
+use crate::session::{Session, new_registry};
 
 /// Entry point for `dsct tui <file>`.
 pub fn run(file: PathBuf, decode_as_args: Vec<String>) -> Result<()> {
@@ -51,8 +52,8 @@ pub fn run_live(decode_as_args: Vec<String>) -> Result<()> {
     let registry = new_registry(&decode_as_args)?;
 
     // Create a temp file that will be automatically deleted on drop.
-    // Prefer $XDG_CACHE_HOME/dsct/ over the system temp directory.
-    let temp_file = if let Some(dir) = cache_dir() {
+    // Prefer the dsct cache directory over the system temp directory.
+    let temp_file = if let Some(dir) = cache_dir::from_env() {
         std::fs::create_dir_all(&dir)?;
         tempfile::NamedTempFile::new_in(dir)?
     } else {
@@ -103,7 +104,7 @@ pub fn run_live(decode_as_args: Vec<String>) -> Result<()> {
         let ordered = OrderedPass::spawn(
             CaptureMap::new_live(file.try_clone()?)?,
             new_registry(&decode_as_args)?,
-            cache_dir().as_deref(),
+            cache_dir::from_env().as_deref(),
         )?;
         // Create a live-mode mmap (initially empty or near-empty).
         let capture = CaptureMap::new_live(file)?;
