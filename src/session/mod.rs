@@ -174,9 +174,6 @@ impl Session {
     }
 
     /// Open `file` and spill ordered dissection into `cache_dir`.
-    ///
-    /// Tests pass an explicit directory so they do not mutate the process
-    /// environment.
     pub(crate) fn open_with_cache_dir(
         file: &Path,
         decode_as_args: Vec<String>,
@@ -659,6 +656,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         reloads
+    }
+
+    #[test]
+    fn public_open_starts_indexing() {
+        let tmp = write_pcap(1);
+        let session = Session::open(tmp.path(), vec![]).unwrap();
+        assert!(session.is_indexing());
+        assert!(session.ordered.is_some());
     }
 
     #[test]
