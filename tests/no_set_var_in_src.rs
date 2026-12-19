@@ -25,9 +25,27 @@ fn visit(dir: &Path, hits: &mut Vec<String>) {
         }
         let text = fs::read_to_string(&path).expect("read source");
         for (idx, line) in text.lines().enumerate() {
-            if line.contains("set_var(") || line.contains("remove_var(") {
+            if line_sets_process_environment(line) {
                 hits.push(format!("{}:{}", path.display(), idx + 1));
             }
         }
     }
+}
+
+fn line_sets_process_environment(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//") {
+        return false;
+    }
+    trimmed.contains("set_var(") || trimmed.contains("remove_var(")
+}
+
+#[test]
+fn comment_lines_are_not_environment_mutations() {
+    assert!(!line_sets_process_environment(
+        "/// This avoids `std::env::set_var(` in tests"
+    ));
+    assert!(line_sets_process_environment(
+        "    std::env::set_var(\"DSCT_CACHE_DIR\", dir);"
+    ));
 }
