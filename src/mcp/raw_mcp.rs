@@ -336,8 +336,7 @@ fn initialize_result(client_version: Option<&str>) -> Value {
 // ---------------------------------------------------------------------------
 
 fn tools_list_result() -> Value {
-    #[allow(unused_mut)]
-    let mut tools = vec![
+    let tools = vec![
         serde_json::json!({
             "name": "dsct_read_packets",
             "description": "Dissect packets from a pcap/pcapng capture file. Returns an object with a packets array of dissected packet objects with protocol layers and fields. IMPORTANT: Call dsct_get_stats first to understand capture size. Then use filter to narrow to relevant protocols and count (start with 50 or fewer) to keep output within context limits. For large captures, use sample_rate to get evenly-distributed packets across the timeline (e.g. sample_rate: total_packets / 50 yields ~50 representative packets). For protocols with large per-packet output (e.g. BGP UPDATE messages), use layers to drop layers you don't need and/or fields to keep only specific qualified field paths at any depth (e.g. \"BGP.nlri\", \"BGP.path_attributes.type_code_name\", \"DNS.additionals.edns_options.code\") — a single BGP packet's JSON can otherwise run tens of KB even with count: 1.",
@@ -433,6 +432,8 @@ fn tools_list_result() -> Value {
             }
         }),
     ];
+    #[cfg(feature = "sqlite")]
+    let mut tools = tools;
     #[cfg(feature = "sqlite")]
     tools.push(serde_json::json!({
                 "name": "dsct_query_sql",
