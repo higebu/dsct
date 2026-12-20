@@ -764,7 +764,7 @@ fn cmd_index(opts: IndexOptions) -> Result<()> {
         )));
     }
 
-    let cache_dir = dsct::sqlite::cache_dir();
+    let cache_dir = dsct::cache_dir::from_env();
     let resolved = resolve_index_cli(&IndexRequest {
         file: &file,
         db,
@@ -826,7 +826,7 @@ fn cmd_sql(opts: SqlOptions) -> Result<()> {
         (Some(limits::DEFAULT_PACKET_COUNT), true)
     };
 
-    let cache_dir = dsct::sqlite::cache_dir();
+    let cache_dir = dsct::cache_dir::from_env();
     let resolved = resolve_index_cli(&IndexRequest {
         file: &file,
         db,

@@ -11,6 +11,8 @@
 //! dsct binary and are not intended as a stable public API.
 
 #[doc(hidden)]
+pub mod cache_dir;
+#[doc(hidden)]
 pub mod decode_as;
 #[doc(hidden)]
 pub mod error;

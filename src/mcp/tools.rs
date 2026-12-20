@@ -335,7 +335,7 @@ fn do_query_sql_inner(
 
     let deadline = Instant::now() + limits.timeout;
     let mut dissect_warnings = 0u64;
-    let cache_dir = crate::sqlite::cache_dir();
+    let cache_dir = crate::cache_dir::from_env();
     let resolved = resolve_index(
         &IndexRequest {
             file: &file,
@@ -536,7 +536,7 @@ mod tests {
     /// Every test passes an explicit `db` inside its own temporary
     /// directory, so no test here depends on (or writes into) the
     /// environment-derived cache directory. Default cache-directory
-    /// resolution is covered by `sqlite::resolve_cache_dir`'s unit tests
+    /// resolution is covered by `cache_dir::resolve`'s unit tests
     /// and by `tests/cli_sql_test.rs`, which sets `DSCT_CACHE_DIR` on the
     /// child `dsct` process.
     #[cfg(feature = "sqlite")]

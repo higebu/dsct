@@ -49,22 +49,6 @@ use crate::error::Result;
 pub use filter_scan::FilterOutcome;
 pub use stream::FollowedStream;
 
-/// Return the XDG-compliant cache directory for dsct temporary files.
-///
-/// Resolution order:
-/// 1. `$XDG_CACHE_HOME/dsct`
-/// 2. `$HOME/.cache/dsct`
-/// 3. `None` (caller should fall back to the system temp directory)
-pub fn cache_dir() -> Option<PathBuf> {
-    if let Ok(cache) = std::env::var("XDG_CACHE_HOME") {
-        return Some(PathBuf::from(cache).join("dsct"));
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        return Some(PathBuf::from(home).join(".cache/dsct"));
-    }
-    None
-}
-
 /// A registry configured by the `--decode-as` arguments.
 pub fn new_registry(decode_as_args: &[String]) -> Result<DissectorRegistry> {
     let mut registry = DissectorRegistry::default();
@@ -197,7 +181,7 @@ impl Session {
         let ordered = OrderedPass::spawn(
             loader::open_and_mmap(file)?,
             new_registry(&decode_as_args)?,
-            cache_dir().as_deref(),
+            crate::cache_dir::from_env().as_deref(),
         )?;
 
         let mut session = Self::new(capture, Vec::new(), registry, file, decode_as_args);
@@ -651,11 +635,11 @@ mod tests {
         let _lock = env_lock();
         let cache = tempfile::tempdir().unwrap();
         unsafe {
-            std::env::set_var("XDG_CACHE_HOME", cache.path());
+            std::env::set_var("DSCT_CACHE_DIR", cache.path());
         }
         let session = Session::open(path, decode_as_args);
         unsafe {
-            std::env::remove_var("XDG_CACHE_HOME");
+            std::env::remove_var("DSCT_CACHE_DIR");
         }
         session
     }
@@ -750,45 +734,5 @@ mod tests {
         // Not a live capture.
         assert!(!session.live_tick());
         assert!(!session.check_eof());
-    }
-
-    #[test]
-    fn cache_dir_prefers_xdg_cache_home() {
-        let _lock = env_lock();
-        unsafe {
-            std::env::set_var("XDG_CACHE_HOME", "/tmp/xdg-test-cache");
-            std::env::set_var("HOME", "/home/dummy");
-        }
-        let dir = cache_dir();
-        assert_eq!(dir, Some(PathBuf::from("/tmp/xdg-test-cache/dsct")));
-        unsafe {
-            std::env::remove_var("XDG_CACHE_HOME");
-            std::env::remove_var("HOME");
-        }
-    }
-
-    #[test]
-    fn cache_dir_falls_back_to_home() {
-        let _lock = env_lock();
-        unsafe {
-            std::env::remove_var("XDG_CACHE_HOME");
-            std::env::set_var("HOME", "/home/dummy");
-        }
-        let dir = cache_dir();
-        assert_eq!(dir, Some(PathBuf::from("/home/dummy/.cache/dsct")));
-        unsafe {
-            std::env::remove_var("HOME");
-        }
-    }
-
-    #[test]
-    fn cache_dir_returns_none_without_env() {
-        let _lock = env_lock();
-        unsafe {
-            std::env::remove_var("XDG_CACHE_HOME");
-            std::env::remove_var("HOME");
-        }
-        let dir = cache_dir();
-        assert_eq!(dir, None);
     }
 }
