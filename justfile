@@ -13,6 +13,7 @@ ci:
     cargo fmt -- --check
     taplo fmt --check
     cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --all-targets --features session -- -D warnings
     cargo test --all-targets --all-features
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
