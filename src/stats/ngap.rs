@@ -117,10 +117,9 @@ impl NgapStatsCollector {
         let Some(ngap) = packet.layer_by_name("NGAP") else {
             return;
         };
-        let fields = packet.layer_fields(ngap);
         self.total_messages += 1;
 
-        if let Some(f) = find_field(fields, "pdu_type")
+        if let Some(f) = find_field(packet, ngap, "pdu_type")
             && let FieldValue::U8(t) = f.value
         {
             *self
@@ -129,7 +128,7 @@ impl NgapStatsCollector {
                 .or_insert(0) += 1;
         }
 
-        if let Some(f) = find_field(fields, "procedure_code")
+        if let Some(f) = find_field(packet, ngap, "procedure_code")
             && let FieldValue::U8(c) = f.value
         {
             *self

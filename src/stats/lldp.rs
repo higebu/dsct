@@ -64,50 +64,47 @@ impl LldpStatsCollector {
         let Some(lldp) = packet.layer_by_name("LLDP") else {
             return;
         };
-        let fields = packet.layer_fields(lldp);
         self.total_packets += 1;
 
-        let Some(tlvs_field) = find_field(fields, "tlvs") else {
+        let Some(tlvs_field) = find_field(packet, lldp, "tlvs") else {
             return;
         };
         let FieldValue::Array(ref arr_range) = tlvs_field.value else {
             return;
         };
 
-        for elem in packet.nested_fields(arr_range) {
+        for elem in
+            crate::field_iter::top_level_fields(packet.nested_fields(arr_range), arr_range.start)
+        {
             let FieldValue::Object(ref obj_range) = elem.value else {
                 continue;
             };
             let tlv_fields = packet.nested_fields(obj_range);
 
-            let tlv_type = tlv_fields.iter().find_map(|f| {
-                if f.name() == "type" {
-                    if let FieldValue::U8(t) = f.value {
-                        Some(t)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            });
+            let tlv_type =
+                crate::field_iter::top_level_field_by_name(tlv_fields, obj_range.start, "type")
+                    .and_then(|f| match f.value {
+                        FieldValue::U8(t) => Some(t),
+                        _ => None,
+                    });
 
             if let Some(t) = tlv_type {
                 let type_name = tlv_type_name(t).to_string();
                 *self.tlv_types.entry(type_name).or_insert(0) += 1;
 
                 // For System Name TLV (type=5): extract the value as UTF-8.
-                if t == 5 {
-                    for f in tlv_fields {
-                        if f.name() == "value"
-                            && let FieldValue::Bytes(b) = &f.value
-                            && let Ok(name) = std::str::from_utf8(b)
-                        {
-                            let name = name.trim().to_string();
-                            if !name.is_empty() {
-                                *self.system_names.entry(name).or_insert(0) += 1;
-                            }
-                        }
+                if t == 5
+                    && let Some(f) = crate::field_iter::top_level_field_by_name(
+                        tlv_fields,
+                        obj_range.start,
+                        "value",
+                    )
+                    && let FieldValue::Bytes(b) = &f.value
+                    && let Ok(name) = std::str::from_utf8(b)
+                {
+                    let name = name.trim().to_string();
+                    if !name.is_empty() {
+                        *self.system_names.entry(name).or_insert(0) += 1;
                     }
                 }
             }
@@ -198,6 +195,24 @@ mod tests {
         let stats = c.finalize_stats(10);
         assert_eq!(stats.top_system_names[0].name, "router1");
         assert_eq!(stats.top_system_names[0].count, 2);
+    }
+
+    #[test]
+    fn lldp_ignores_tlv_with_non_u8_type() {
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("LLDP", None, &[], 0..10);
+        let arr = buf.begin_container(test_desc("tlvs", "TLVs"), FieldValue::Array(0..0), 0..10);
+        let tlv = buf.begin_container(test_desc("tlv", "TLV"), FieldValue::Object(0..0), 0..10);
+        buf.push_field(test_desc("type", "TLV Type"), FieldValue::U16(1), 0..2);
+        buf.end_container(tlv);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = LldpStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.total_packets, 1);
+        assert!(stats.tlv_type_distribution.is_empty());
     }
 
     #[test]

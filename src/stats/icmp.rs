@@ -30,12 +30,11 @@ impl TypeCodeCollector {
         let Some(layer) = packet.layer_by_name(self.layer_name) else {
             return;
         };
-        let fields = packet.layer_fields(layer);
         self.total_packets += 1;
-        if let Some(name) = display_name(packet, layer, fields, "type_name", "type") {
+        if let Some(name) = display_name(packet, layer, "type_name", "type") {
             *self.types.entry(name).or_insert(0) += 1;
         }
-        if let Some(name) = display_name(packet, layer, fields, "code_name", "code") {
+        if let Some(name) = display_name(packet, layer, "code_name", "code") {
             *self.codes.entry(name).or_insert(0) += 1;
         }
     }

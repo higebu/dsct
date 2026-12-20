@@ -263,14 +263,18 @@ impl FlowTracker {
     }
 }
 
+/// Look up a top-level field of a layer by name.
+fn layer_field<'a>(
+    buf: &'a DissectBuffer<'_>,
+    layer: &Layer,
+    name: &str,
+) -> Option<&'a packet_dissector_core::field::Field<'a>> {
+    crate::field_iter::layer_field_by_name(buf, layer, name)
+}
+
 /// Look up a `u16` field of a layer by name.
 pub fn field_u16(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u16> {
-    match buf
-        .layer_fields(layer)
-        .iter()
-        .find(|f| f.name() == name)?
-        .value
-    {
+    match layer_field(buf, layer, name)?.value {
         FieldValue::U16(v) => Some(v),
         _ => None,
     }
@@ -278,12 +282,7 @@ pub fn field_u16(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u
 
 /// Look up a `u32` field of a layer by name.
 pub fn field_u32(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u32> {
-    match buf
-        .layer_fields(layer)
-        .iter()
-        .find(|f| f.name() == name)?
-        .value
-    {
+    match layer_field(buf, layer, name)?.value {
         FieldValue::U32(v) => Some(v),
         _ => None,
     }
@@ -291,12 +290,7 @@ pub fn field_u32(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u
 
 /// Look up a `u8` field of a layer by name.
 pub fn field_u8(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u8> {
-    match buf
-        .layer_fields(layer)
-        .iter()
-        .find(|f| f.name() == name)?
-        .value
-    {
+    match layer_field(buf, layer, name)?.value {
         FieldValue::U8(v) => Some(v),
         _ => None,
     }
@@ -304,12 +298,7 @@ pub fn field_u8(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<u8
 
 /// Look up an IPv4/IPv6 address field of a layer by name.
 pub fn field_ip(buf: &DissectBuffer<'_>, layer: &Layer, name: &str) -> Option<IpAddr> {
-    match buf
-        .layer_fields(layer)
-        .iter()
-        .find(|f| f.name() == name)?
-        .value
-    {
+    match layer_field(buf, layer, name)?.value {
         FieldValue::Ipv4Addr(a) => Some(IpAddr::V4(Ipv4Addr::from(a))),
         FieldValue::Ipv6Addr(a) => Some(IpAddr::V6(Ipv6Addr::from(a))),
         _ => None,

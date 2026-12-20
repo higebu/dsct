@@ -8,24 +8,22 @@ use super::{CountEntry, ResponseTimeStats};
 /// Extract (src_ip, dst_ip) as [`IpAddr`] from IPv4 or IPv6 layers.
 pub(super) fn extract_ip_addr_pair(packet: &Packet) -> Option<(IpAddr, IpAddr)> {
     if let Some(ipv4) = packet.layer_by_name("IPv4") {
-        let fields = packet.layer_fields(ipv4);
-        let src = match find_field(fields, "src").map(|f| &f.value) {
+        let src = match find_field(packet, ipv4, "src").map(|f| &f.value) {
             Some(FieldValue::Ipv4Addr(b)) => IpAddr::V4(Ipv4Addr::from(*b)),
             _ => return None,
         };
-        let dst = match find_field(fields, "dst").map(|f| &f.value) {
+        let dst = match find_field(packet, ipv4, "dst").map(|f| &f.value) {
             Some(FieldValue::Ipv4Addr(b)) => IpAddr::V4(Ipv4Addr::from(*b)),
             _ => return None,
         };
         return Some((src, dst));
     }
     if let Some(ipv6) = packet.layer_by_name("IPv6") {
-        let fields = packet.layer_fields(ipv6);
-        let src = match find_field(fields, "src").map(|f| &f.value) {
+        let src = match find_field(packet, ipv6, "src").map(|f| &f.value) {
             Some(FieldValue::Ipv6Addr(b)) => IpAddr::V6(Ipv6Addr::from(*b)),
             _ => return None,
         };
-        let dst = match find_field(fields, "dst").map(|f| &f.value) {
+        let dst = match find_field(packet, ipv6, "dst").map(|f| &f.value) {
             Some(FieldValue::Ipv6Addr(b)) => IpAddr::V6(Ipv6Addr::from(*b)),
             _ => return None,
         };
@@ -38,9 +36,8 @@ pub(super) fn extract_ip_addr_pair(packet: &Packet) -> Option<(IpAddr, IpAddr)> 
 pub(super) fn extract_transport(packet: &Packet) -> Option<(&'static str, u16, u16)> {
     for name in &["UDP", "TCP"] {
         if let Some(layer) = packet.layer_by_name(name) {
-            let fields = packet.layer_fields(layer);
-            let src_port = field_u16(fields, "src_port")?;
-            let dst_port = field_u16(fields, "dst_port")?;
+            let src_port = field_u16(packet, layer, "src_port")?;
+            let dst_port = field_u16(packet, layer, "dst_port")?;
             return Some((name, src_port, dst_port));
         }
     }
@@ -53,36 +50,52 @@ pub(super) fn extract_ip_pair(packet: &Packet) -> Option<(String, String)> {
     Some((src.to_string(), dst.to_string()))
 }
 
-/// Resolve a display name for a field via `Packet::resolve_display_name`.
+/// Resolve a display name for a layer field.
 ///
 /// Falls back to the raw field value formatted as a string when no
 /// `display_fn` is registered for the base field.
 pub(super) fn display_name(
     packet: &Packet,
     layer: &Layer,
-    fields: &[Field<'_>],
     name_field: &str,
     base_field: &str,
 ) -> Option<String> {
-    if let Some(name) = packet.resolve_display_name(layer, name_field) {
+    if let Some(base_name) = name_field.strip_suffix("_name")
+        && let Some(base_field_ref) = find_field(packet, layer, base_name)
+        && let Some(display_fn) = base_field_ref.descriptor.display_fn
+        && let Some(name) = display_fn(&base_field_ref.value, packet.layer_fields(layer))
+    {
         return Some(name.to_owned());
     }
-    find_field(fields, base_field).map(|f| field_value_to_string(&f.value))
+    find_field(packet, layer, base_field).map(|f| field_value_to_string(&f.value))
 }
 
-pub(super) fn find_field<'a, 'b>(fields: &'a [Field<'b>], name: &str) -> Option<&'a Field<'b>> {
-    fields.iter().find(|f| f.name() == name)
+/// Look up a layer's own field by name, skipping nested container children.
+pub(super) fn find_field<'a>(
+    packet: &'a Packet<'_, '_>,
+    layer: &Layer,
+    name: &str,
+) -> Option<&'a Field<'a>> {
+    crate::field_iter::top_level_field_by_name(
+        packet.layer_fields(layer),
+        layer.field_range.start,
+        name,
+    )
 }
 
-pub(super) fn field_u8(fields: &[Field<'_>], name: &str) -> Option<u8> {
-    match find_field(fields, name).map(|f| &f.value) {
+pub(super) fn field_u8(packet: &Packet, layer: &Layer, name: &str) -> Option<u8> {
+    match find_field(packet, layer, name).map(|f| &f.value) {
         Some(FieldValue::U8(v)) => Some(*v),
         _ => None,
     }
 }
 
-pub(super) fn field_str<'a>(fields: &'a [Field<'_>], name: &str) -> Option<&'a str> {
-    match find_field(fields, name).map(|f| &f.value) {
+pub(super) fn field_str<'a>(
+    packet: &'a Packet<'_, '_>,
+    layer: &Layer,
+    name: &str,
+) -> Option<&'a str> {
+    match find_field(packet, layer, name).map(|f| &f.value) {
         Some(FieldValue::Str(s)) => Some(s),
         _ => None,
     }
@@ -105,15 +118,15 @@ pub(super) fn field_value_to_string(value: &FieldValue) -> String {
     }
 }
 
-pub(super) fn field_u16(fields: &[Field<'_>], name: &str) -> Option<u16> {
-    match find_field(fields, name).map(|f| &f.value) {
+pub(super) fn field_u16(packet: &Packet, layer: &Layer, name: &str) -> Option<u16> {
+    match find_field(packet, layer, name).map(|f| &f.value) {
         Some(FieldValue::U16(v)) => Some(*v),
         _ => None,
     }
 }
 
-pub(super) fn field_u32(fields: &[Field<'_>], name: &str) -> Option<u32> {
-    match find_field(fields, name).map(|f| &f.value) {
+pub(super) fn field_u32(packet: &Packet, layer: &Layer, name: &str) -> Option<u32> {
+    match find_field(packet, layer, name).map(|f| &f.value) {
         Some(FieldValue::U32(v)) => Some(*v),
         _ => None,
     }
@@ -235,6 +248,43 @@ mod tests {
             "10.0.0.1"
         );
         assert_eq!(field_value_to_string(&FieldValue::Bytes(b"raw")), "raw");
+    }
+
+    #[test]
+    fn extract_ip_ignores_nested_src_that_precedes_the_top_level_field() {
+        // Same class as filter `bgp.code`: a nested child named `src` sits
+        // in the flat layer slice before the real top-level `src`. A naive
+        // `fields.iter().find` returns the nested address.
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("IPv4", None, &[], 0..20);
+        let obj = buf.begin_container(
+            packet_dissector_test_alloc::test_desc("options", "Options"),
+            FieldValue::Object(0..0),
+            0..0,
+        );
+        buf.push_field(
+            packet_dissector_test_alloc::test_desc("src", "Nested Source"),
+            FieldValue::Ipv4Addr([192, 0, 2, 1]),
+            0..0,
+        );
+        buf.end_container(obj);
+        buf.push_field(
+            packet_dissector_test_alloc::test_desc("src", "Source"),
+            FieldValue::Ipv4Addr([10, 0, 0, 1]),
+            12..16,
+        );
+        buf.push_field(
+            packet_dissector_test_alloc::test_desc("dst", "Destination"),
+            FieldValue::Ipv4Addr([10, 0, 0, 2]),
+            16..20,
+        );
+        buf.end_layer();
+        let packet = pkt(&buf);
+
+        assert_eq!(
+            extract_ip_pair(&packet),
+            Some(("10.0.0.1".to_string(), "10.0.0.2".to_string()))
+        );
     }
 
     #[test]

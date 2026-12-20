@@ -44,16 +44,15 @@ impl NtpStatsCollector {
         let Some(ntp) = packet.layer_by_name("NTP") else {
             return;
         };
-        let fields = packet.layer_fields(ntp);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, ntp, fields, "mode_name", "mode") {
+        if let Some(name) = display_name(packet, ntp, "mode_name", "mode") {
             *self.modes.entry(name).or_insert(0) += 1;
         }
-        if let Some(name) = display_name(packet, ntp, fields, "stratum_name", "stratum") {
+        if let Some(name) = display_name(packet, ntp, "stratum_name", "stratum") {
             *self.strata.entry(name).or_insert(0) += 1;
         }
-        if let Some(f) = find_field(fields, "version") {
+        if let Some(f) = find_field(packet, ntp, "version") {
             let ver = field_value_to_string(&f.value);
             *self.versions.entry(ver).or_insert(0) += 1;
         }

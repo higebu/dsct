@@ -46,21 +46,20 @@ impl ArpStatsCollector {
         let Some(arp) = packet.layer_by_name("ARP") else {
             return;
         };
-        let fields = packet.layer_fields(arp);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, arp, fields, "oper_name", "oper") {
+        if let Some(name) = display_name(packet, arp, "oper_name", "oper") {
             *self.opers.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(f) = find_field(fields, "spa")
+        if let Some(f) = find_field(packet, arp, "spa")
             && let FieldValue::Ipv4Addr(b) = &f.value
         {
             let addr = Ipv4Addr::from(*b);
             *self.spa_counts.entry(addr).or_insert(0) += 1;
         }
 
-        if let Some(f) = find_field(fields, "sha") {
+        if let Some(f) = find_field(packet, arp, "sha") {
             let s = field_value_to_string(&f.value);
             if !s.is_empty() {
                 *self.sha_counts.entry(s).or_insert(0) += 1;

@@ -1,0 +1,25 @@
+# `DissectBuffer`/`Packet` field lookups walk the flat field buffer, so a
+# nested container child with the same name wins over the layer's own field.
+# Use `crate::field_iter` helpers, which skip nested children.
+disallowed-methods = [
+  { path = "packet_dissector_core::packet::DissectBuffer::field_by_name", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_by_name", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_u8", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_u8", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_u16", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_u16", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_u32", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_u32", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_u64", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_u64", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_i32", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_i32", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_str", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_str", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::field_bytes", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::Packet::field_bytes", reason = "use crate::field_iter::layer_field_by_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::resolve_display_name", reason = "use crate::field_iter::layer_display_name" },
+  { path = "packet_dissector_core::packet::Packet::resolve_display_name", reason = "use crate::field_iter::layer_display_name" },
+  { path = "packet_dissector_core::packet::DissectBuffer::resolve_nested_display_name", reason = "use crate::field_iter::nested_display_name" },
+  { path = "packet_dissector_core::packet::Packet::resolve_nested_display_name", reason = "use crate::field_iter::nested_display_name" },
+]

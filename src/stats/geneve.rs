@@ -43,20 +43,13 @@ impl GeneveStatsCollector {
         let Some(geneve) = packet.layer_by_name("GENEVE") else {
             return;
         };
-        let fields = packet.layer_fields(geneve);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(
-            packet,
-            geneve,
-            fields,
-            "protocol_type_name",
-            "protocol_type",
-        ) {
+        if let Some(name) = display_name(packet, geneve, "protocol_type_name", "protocol_type") {
             *self.protocol_types.entry(name).or_insert(0) += 1;
         }
 
-        if let Some(vni) = field_u32(fields, "vni") {
+        if let Some(vni) = field_u32(packet, geneve, "vni") {
             *self.vnis.entry(vni).or_insert(0) += 1;
         }
     }

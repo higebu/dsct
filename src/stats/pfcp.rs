@@ -38,11 +38,9 @@ impl PfcpStatsCollector {
         let Some(pfcp) = packet.layer_by_name("PFCP") else {
             return;
         };
-        let fields = packet.layer_fields(pfcp);
         self.total_messages += 1;
 
-        if let Some(name) = display_name(packet, pfcp, fields, "message_type_name", "message_type")
-        {
+        if let Some(name) = display_name(packet, pfcp, "message_type_name", "message_type") {
             *self.message_types.entry(name).or_insert(0) += 1;
         }
     }

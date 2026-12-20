@@ -142,8 +142,12 @@ impl OwnedPacket {
     }
 
     /// Look up a field by name within a layer.
+    ///
+    /// Nested container children are skipped, matching
+    /// [`crate::field_iter::top_level_fields`].
     pub fn field_by_name(&self, layer: &Layer, name: &str) -> Option<&OwnedField> {
-        self.layer_fields(layer).iter().find(|f| f.name() == name)
+        top_level_owned_fields(self.layer_fields(layer), layer.field_range.start)
+            .find(|f| f.name() == name)
     }
 
     /// Resolve a `Bytes`/`Str` source to actual bytes.
@@ -175,7 +179,8 @@ impl OwnedPacket {
     pub fn resolve_display_name(&self, layer: &Layer, name: &str) -> Option<&'static str> {
         let base_name = name.strip_suffix("_name")?;
         let fields = self.layer_fields(layer);
-        let base_field = fields.iter().find(|f| f.name() == base_name)?;
+        let base_field = top_level_owned_fields(fields, layer.field_range.start)
+            .find(|f| f.name() == base_name)?;
         let display_fn = base_field.descriptor.display_fn?;
         // Convert to a temporary FieldValue for the display_fn call.
         let temp_value = base_field.value.to_field_value(self);
@@ -189,6 +194,21 @@ impl OwnedPacket {
             .collect();
         display_fn(&temp_value, &temp_fields)
     }
+}
+
+/// Iterate only the top-level owned fields of a layer slice.
+fn top_level_owned_fields(fields: &[OwnedField], base: u32) -> impl Iterator<Item = &OwnedField> {
+    let mut idx = 0;
+    std::iter::from_fn(move || {
+        let field = fields.get(idx)?;
+        idx = match &field.value {
+            OwnedFieldValue::Array(range) | OwnedFieldValue::Object(range) => {
+                (range.end - base) as usize
+            }
+            _ => idx + 1,
+        };
+        Some(field)
+    })
 }
 
 impl OwnedField {
@@ -285,6 +305,10 @@ mod tests {
     use packet_dissector_core::field::FieldType;
 
     static TEST_DESC: FieldDescriptor = FieldDescriptor::new("test", "Test", FieldType::U16);
+    static CONTAINER_DESC: FieldDescriptor =
+        FieldDescriptor::new("container", "Container", FieldType::Object);
+    static NESTED_TEST_DESC: FieldDescriptor =
+        FieldDescriptor::new("test", "Nested", FieldType::U16);
 
     #[test]
     fn from_dissect_buf_empty() {
@@ -400,6 +424,56 @@ mod tests {
         let data = [0u8; 14];
         let mut buf = DissectBuffer::new();
         buf.begin_layer("Test", None, &[], 0..14);
+        buf.push_field(&TEST_DESC, FieldValue::U16(42), 0..2);
+        buf.end_layer();
+
+        let owned = OwnedPacket::from_dissect_buf(&buf, &data);
+        let layer = owned.layer_by_name("Test").unwrap();
+        let field = owned.field_by_name(layer, "test").unwrap();
+        assert!(matches!(field.value, OwnedFieldValue::U16(42)));
+    }
+
+    #[test]
+    fn resolve_display_name_uses_top_level_base_field() {
+        fn test_display(
+            _: &packet_dissector_core::field::FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("forty-two")
+        }
+        static DISPLAY_DESC: FieldDescriptor = FieldDescriptor {
+            name: "test",
+            display_name: "Test",
+            field_type: FieldType::U16,
+            optional: false,
+            children: None,
+            display_fn: Some(test_display),
+            format_fn: None,
+        };
+
+        let data = [0u8; 14];
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Test", None, &[], 0..14);
+        buf.push_field(&DISPLAY_DESC, FieldValue::U16(42), 0..2);
+        buf.end_layer();
+
+        let owned = OwnedPacket::from_dissect_buf(&buf, &data);
+        let layer = owned.layer_by_name("Test").unwrap();
+        assert_eq!(
+            owned.resolve_display_name(layer, "test_name"),
+            Some("forty-two")
+        );
+        assert_eq!(owned.resolve_display_name(layer, "missing_name"), None);
+    }
+
+    #[test]
+    fn field_by_name_ignores_nested_child_with_the_same_name() {
+        let data = [0u8; 14];
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Test", None, &[], 0..14);
+        let obj = buf.begin_container(&CONTAINER_DESC, FieldValue::Object(0..0), 0..0);
+        buf.push_field(&NESTED_TEST_DESC, FieldValue::U16(1), 0..2);
+        buf.end_container(obj);
         buf.push_field(&TEST_DESC, FieldValue::U16(42), 0..2);
         buf.end_layer();
 

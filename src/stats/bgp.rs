@@ -38,10 +38,9 @@ impl BgpStatsCollector {
         let Some(bgp) = packet.layer_by_name("BGP") else {
             return;
         };
-        let fields = packet.layer_fields(bgp);
         self.total_messages += 1;
 
-        if let Some(name) = display_name(packet, bgp, fields, "type_name", "type") {
+        if let Some(name) = display_name(packet, bgp, "type_name", "type") {
             *self.message_types.entry(name).or_insert(0) += 1;
         }
     }

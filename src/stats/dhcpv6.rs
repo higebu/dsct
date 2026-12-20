@@ -38,10 +38,9 @@ impl Dhcpv6StatsCollector {
         let Some(dhcpv6) = packet.layer_by_name("DHCPv6") else {
             return;
         };
-        let fields = packet.layer_fields(dhcpv6);
         self.total_packets += 1;
 
-        if let Some(name) = display_name(packet, dhcpv6, fields, "msg_type_name", "msg_type") {
+        if let Some(name) = display_name(packet, dhcpv6, "msg_type_name", "msg_type") {
             *self.msg_types.entry(name).or_insert(0) += 1;
         }
     }

@@ -56,38 +56,37 @@ impl DiameterStatsCollector {
         let Some(diam) = packet.layer_by_name("Diameter") else {
             return;
         };
-        let fields = packet.layer_fields(diam);
         self.total_messages += 1;
 
-        if field_u8(fields, "is_request") == Some(1) {
+        if field_u8(packet, diam, "is_request") == Some(1) {
             self.total_requests += 1;
         } else {
             self.total_answers += 1;
         }
 
-        if let Some(name) = display_name(packet, diam, fields, "command_code_name", "command_code")
-        {
+        if let Some(name) = display_name(packet, diam, "command_code_name", "command_code") {
             *self.command_codes.entry(name).or_insert(0) += 1;
         }
-        if let Some(name) = display_name(
-            packet,
-            diam,
-            fields,
-            "application_id_name",
-            "application_id",
-        ) {
+        if let Some(name) = display_name(packet, diam, "application_id_name", "application_id") {
             *self.application_ids.entry(name).or_insert(0) += 1;
         }
 
         // Extract Result-Code or Experimental-Result-Code from AVPs.
-        if let Some(avps_field) = find_field(fields, "avps")
+        if let Some(avps_field) = find_field(packet, diam, "avps")
             && let FieldValue::Array(ref range) = avps_field.value
         {
-            for elem in packet.nested_fields(range) {
+            for elem in
+                crate::field_iter::top_level_fields(packet.nested_fields(range), range.start)
+            {
                 if let FieldValue::Object(ref obj_range) = elem.value {
                     let avp_fields = packet.nested_fields(obj_range);
-                    let code = avp_fields.iter().find_map(|f| match (&f.value, f.name()) {
-                        (FieldValue::U32(v), "code") => Some(*v),
+                    let code = crate::field_iter::top_level_field_by_name(
+                        avp_fields,
+                        obj_range.start,
+                        "code",
+                    )
+                    .and_then(|f| match f.value {
+                        FieldValue::U32(v) => Some(v),
                         _ => None,
                     });
                     let Some(avp_code) = code else {
@@ -99,15 +98,20 @@ impl DiameterStatsCollector {
                         continue;
                     }
                     // Try display name first, fall back to raw value string.
-                    let name = packet
-                        .resolve_nested_display_name(obj_range, "value_name")
-                        .map(|s| s.to_owned())
-                        .or_else(|| {
-                            avp_fields
-                                .iter()
-                                .find(|f| f.name() == "value")
-                                .map(|f| field_value_to_string(&f.value))
-                        });
+                    let name = crate::field_iter::nested_display_name(
+                        packet.buf(),
+                        obj_range,
+                        "value_name",
+                    )
+                    .map(|s| s.to_owned())
+                    .or_else(|| {
+                        crate::field_iter::top_level_field_by_name(
+                            avp_fields,
+                            obj_range.start,
+                            "value",
+                        )
+                        .map(|f| field_value_to_string(&f.value))
+                    });
                     if let Some(name) = name {
                         *self.result_codes.entry(name).or_insert(0) += 1;
                     }
@@ -217,6 +221,55 @@ mod tests {
         // Uses fallback numeric strings since test_desc has no display_fn.
         let total: u64 = stats.result_code_distribution.iter().map(|e| e.count).sum();
         assert_eq!(total, 3);
+    }
+
+    #[test]
+    fn diameter_collector_uses_result_code_display_name() {
+        fn result_display(
+            _: &packet_dissector_core::field::FieldValue<'_>,
+            _: &[packet_dissector_core::field::Field<'_>],
+        ) -> Option<&'static str> {
+            Some("DIAMETER_SUCCESS")
+        }
+        let value_desc = Box::leak(Box::new(packet_dissector_core::field::FieldDescriptor {
+            name: "value",
+            display_name: "Value",
+            field_type: packet_dissector_core::field::FieldType::U32,
+            optional: false,
+            children: None,
+            display_fn: Some(result_display),
+            format_fn: None,
+        }));
+
+        let mut buf = DissectBuffer::new();
+        buf.begin_layer("Diameter", None, &[], 0..40);
+        buf.push_field(
+            test_desc("command_code", "Command Code"),
+            FieldValue::U32(272),
+            0..4,
+        );
+        buf.push_field(
+            test_desc("application_id", "Application ID"),
+            FieldValue::U32(4),
+            4..8,
+        );
+        buf.push_field(test_desc("is_request", "Request"), FieldValue::U8(0), 8..9);
+        let arr = buf.begin_container(test_desc("avps", "AVPs"), FieldValue::Array(0..0), 12..40);
+        let obj = buf.begin_container(test_desc("avp", "AVP"), FieldValue::Object(0..0), 12..24);
+        buf.push_field(
+            test_desc("code", "AVP Code"),
+            FieldValue::U32(DIAMETER_AVP_RESULT_CODE),
+            12..16,
+        );
+        buf.push_field(value_desc, FieldValue::U32(2001), 16..20);
+        buf.end_container(obj);
+        buf.end_container(arr);
+        buf.end_layer();
+
+        let mut c = DiameterStatsCollector::new();
+        c.process_packet(&pkt(&buf), None);
+        let stats = c.finalize_stats(10);
+        assert_eq!(stats.result_code_distribution[0].name, "DIAMETER_SUCCESS");
     }
 
     #[test]
