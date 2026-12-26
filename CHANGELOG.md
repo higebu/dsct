@@ -6,6 +6,129 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.3.3] - 2026-12-26
+
+### 🐛 Bug Fixes
+
+- Update packet-dissector to 0.6.3
+- *(deps)* Update sqlparser to 0.64.0
+- Satisfy clippy needless_range_loop in filter bitmap
+- *(deps)* Update rust crate rusqlite to 0.44
+- *(sqlite)* Port ToSql impl to rusqlite 0.44 Assign API
+- Skip nested children in field lookups
+- Share one cache directory resolver
+- Treat empty XDG history path variables as unset
+- Stop session tests from mutating process environment
+- Bind MCP tools mut only when sqlite is enabled
+
+### 💼 Other
+
+- Merge pull request #173 from higebu/renovate/bencherdev-bencher-digest
+- Merge branch 'main' into renovate/dtolnay-rust-toolchain-digest
+- Merge branch 'main' into renovate/taiki-e-install-action-digest
+- Merge pull request #183 from higebu/renovate/taiki-e-install-action-digest
+- Merge pull request #182 from higebu/renovate/bencherdev-bencher-digest
+- Merge pull request #194 from higebu/renovate/toml-1.x-lockfile
+- Merge pull request #199 from higebu/renovate/clap-4.x-lockfile
+- Merge pull request #202 from higebu/renovate/bencherdev-bencher-digest
+- Merge pull request #219 from higebu/renovate/taiki-e-install-action-digest
+- Merge pull request #218 from higebu/renovate/dtolnay-rust-toolchain-digest
+- Merge pull request #223 from higebu/renovate/bencherdev-bencher-digest
+- Merge pull request #224 from higebu/renovate/bencherdev-bencher-digest
+- Merge pull request #228 from higebu/renovate/bencherdev-bencher-digest
+- Merge pull request #226 from higebu/renovate/lock-file-maintenance
+- Merge pull request #232 from higebu/cursor/top-level-field-lookup-4b66
+- Merge pull request #250 from higebu/renovate/taiki-e-install-action-digest
+- Merge pull request #248 from higebu/renovate/codecov-codecov-action-digest
+- Merge pull request #252 from higebu/renovate/taiki-e-install-action-digest
+
+### 📚 Documentation
+
+- Make AGENTS.md list the same checks as CI
+- Describe the shared cache directory in the README
+
+### 🧪 Testing
+
+- Cover top-level field lookup paths
+- Require justfile to list CI check commands
+- Read cargo checks from multiline CI run blocks
+- Ban unused_imports allows in src
+- Cover cache_dir::from_env and default_db_path
+- Ban extra XDG_CACHE_HOME readers and drop racing env tests
+- Cover cache-dir ban failures and default_db_path
+- Use tempfile and require a protocol_name completion
+- Cover Session::open after cache-dir injection
+- Ignore set_var mentions in comments
+
+### ⚙️ Miscellaneous Tasks
+
+- Skip coverage job on Renovate PRs
+- Drop stale unused_imports allow in arp tests
+
+### 📦 Dependencies
+
+- *(deps)* Update bencherdev/bencher digest to 3bff0e0 ([#171](https://github.com/higebu/dsct/issues/171))
+- *(deps)* Update bencherdev/bencher digest to c35a046
+- *(deps)* Update taiki-e/install-action digest to cfdb7ed
+- *(deps)* Lock file maintenance ([#177](https://github.com/higebu/dsct/issues/177))
+- *(deps)* Update bencherdev/bencher digest to 5ee7ef3 ([#176](https://github.com/higebu/dsct/issues/176))
+- *(deps)* Update bencherdev/bencher digest to 15974c3 ([#179](https://github.com/higebu/dsct/issues/179))
+- *(deps)* Update dtolnay/rust-toolchain digest to 3900882
+- *(deps)* Update taiki-e/install-action digest to ab49d3c
+- *(deps)* Update bencherdev/bencher digest to a39a1f4
+- *(deps)* Update rust crate clap to v4.6.8
+- *(deps)* Update taiki-e/install-action digest to 75a7c0f
+- *(deps)* Update rust crate clap to v4.6.9
+- *(deps)* Update rust crate lru to v0.19.1
+- *(deps)* Update rust crate toml to v1.2.2
+- *(deps)* Update taiki-e/install-action digest to 25f51f6
+- *(deps)* Update taiki-e/install-action digest to fe3acb5
+- *(deps)* Lock file maintenance
+- *(deps)* Update rust crate lru to v0.19.2
+- *(deps)* Update rust crate clap to v4.6.10
+- *(deps)* Update rust crate toml to v1.2.3
+- *(deps)* Update taiki-e/install-action digest to 893d6ee
+- *(deps)* Update bencherdev/bencher digest to 18a624c
+- *(deps)* Update taiki-e/install-action digest to 073e1fd
+- *(deps)* Update bencherdev/bencher digest to 7c748f9
+- *(deps)* Update bencherdev/bencher digest to ee59738
+- *(deps)* Lock file maintenance
+- *(deps)* Update bencherdev/bencher digest to c1af422
+- *(deps)* Update taiki-e/install-action digest to 43dc658
+- *(deps)* Update taiki-e/install-action digest to b581dad
+- *(deps)* Update taiki-e/install-action digest to b5eb956
+- *(deps)* Update taiki-e/install-action digest to ba5e746
+- *(deps)* Lock file maintenance
+- *(deps)* Update dependency taplo-cli to v0.10.0
+- *(deps)* Update taiki-e/install-action digest to 9f78f43
+- *(deps)* Update rust crate serde to v1.0.230
+- *(deps)* Update dtolnay/rust-toolchain digest to e3de266
+- *(deps)* Update taiki-e/install-action digest to ddbdb3c
+- *(deps)* Update bencherdev/bencher digest to 746882f
+- *(deps)* Update taiki-e/install-action digest to b1bff72
+- *(deps)* Update taiki-e/install-action digest to 6b1983e
+- *(deps)* Update bencherdev/bencher digest to a27c9e0
+- *(deps)* Update bencherdev/bencher digest to 693dc16
+- *(deps)* Update taiki-e/install-action digest to 062d828
+- *(deps)* Lock file maintenance
+- *(deps)* Update taiki-e/install-action digest to 796b71f
+- *(deps)* Update bencherdev/bencher digest to 8481088
+- *(deps)* Update taiki-e/install-action digest to 501bf35
+- *(deps)* Update bencherdev/bencher digest to c6b42f1
+- *(deps)* Update taiki-e/install-action digest to 8ec25d6
+- *(deps)* Lock file maintenance
+- *(deps)* Update taiki-e/install-action digest to cb21635
+- *(deps)* Update rust crate rustix to v1.1.7
+- *(deps)* Update bencherdev/bencher digest to 7a48a9f
+- *(deps)* Update taiki-e/install-action digest to 4fead11
+- *(deps)* Update rust crate thiserror to v2.0.23
+- *(deps)* Update codecov/codecov-action digest to 84b9289
+- *(deps)* Update rust crate thiserror to v2.0.24
+- *(deps)* Update taiki-e/install-action digest to f3a5dec
+- *(deps)* Update bencherdev/bencher digest to b17f70b
+- *(deps)* Update bencherdev/bencher digest to 9e2d4c4
+- *(deps)* Update taiki-e/install-action digest to fa9a249
+- *(deps)* Update bencherdev/bencher digest to 126e394
 ## [0.3.2] - 2026-11-07
 
 ### ⚙️ Miscellaneous Tasks
